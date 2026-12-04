@@ -2,11 +2,7 @@
 
 # Never Go Down (`ngd`)
 
-### `kill -9` the server. The TCP connection survives.
-
-**Zero-code-change high availability for any Linux process.** Transparent failover, live migration and
-pause-to-zero for unmodified long-running programs, built on CRIU checkpoint/restore, nftables and
-WireGuard. No SDK, no sidecar, no rewrite, no lost or duplicated output.
+### Your program keeps going, even when its computer breaks.
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Node.js 24+](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)](package.json)
@@ -14,19 +10,141 @@ WireGuard. No SDK, no sidecar, no rewrite, no lost or duplicated output.
 [![Chaos tested](https://img.shields.io/badge/chaos%20matrix-15%2F15%20on%20real%20VMs-success)](docs/CHAOS-MATRIX.md)
 [![CRIU](https://img.shields.io/badge/checkpoint-CRIU%204.x-informational)](https://criu.org)
 
-[How it works](#how-it-works) · [Architecture](#architecture) · [Results](#results) · [Quick start](#quick-start) · [Install](#install-on-ubuntu-2204-or-2404) · [Limits](#known-limits) · [FAQ](#faq)
+[The story](#the-story-in-one-minute) · [Before and after](#before-and-after) · [Try it](#try-it) · [For engineers](#for-engineers) · [Install](#install-on-ubuntu-2204-or-2404) · [Limits](#known-limits) · [FAQ](#faq)
 
 </div>
 
 ---
 
+## The story in one minute
+
+Ana and Ben are building a LEGO tower. People are watching.
+
+- 🧒 **Ana builds.** Every brick she adds, the people can see.
+- 📸 **Every few bricks, Ana takes a photo** of her tower and gives it to Ben.
+  Ben is in another room. He does not build. He just keeps the newest photo.
+- ✋ **Ana has one rule:** she only shows a new brick to the people *after* Ben
+  says "I have the photo with that brick in it."
+
+One day, Ana has to leave. Right now. In the middle of building.
+
+- 🧑‍🏫 **The teacher notices** after a few seconds.
+- 🚪 **The teacher closes Ana's door**, so even if Ana runs back in, she can't
+  show anyone a brick anymore.
+- 🧒 **Ben builds the tower from the newest photo** and keeps going, right where Ana was.
+
+The people wait a few seconds. Then the tower keeps growing.
+**They never see a brick twice. They never see a brick go missing.**
+Ana's rule makes sure of that: every brick they ever saw is already in Ben's photo.
+
+```mermaid
+flowchart LR
+    A["1️⃣ 🧒 Ana adds<br/>a brick"] --> B["2️⃣ 📸 Ana sends<br/>a photo to Ben"]
+    B --> C["3️⃣ 👍 Ben says<br/>“I have it!”"]
+    C --> D["4️⃣ 👀 Now the people<br/>may see the brick"]
+```
+
+### Now swap the LEGO for a real program
+
+| In the story | In real life |
+|---|---|
+| 🧒 Ana | the computer (a **server**) that runs your program right now |
+| 🧒 Ben | a frozen copy of your program on another server; it just waits and does no work |
+| 📸 a photo | a snapshot of everything your program remembers, taken again and again, very often |
+| 🧱 showing a brick | your program sending a message out, like "pay Bob 10 €" to a bank |
+| 👀 the people | everyone outside: the bank, the database, your users |
+| 🧑‍🏫 the teacher | the **router**, a small program that watches all the servers |
+| 🚪 closing Ana's door | blocking the broken server's way out, so it can never send anything again |
+
+Say your program sends payments to a bank, all over one long phone call.
+The server it runs on suddenly loses power. With `ngd`:
+
+```mermaid
+flowchart LR
+    X["🔨 Server A<br/>breaks!"] --> T["🧑‍🏫 Router notices<br/>and locks<br/>Server A's door"]
+    T --> B["🖥️ Server B wakes up<br/>from the newest photo"]
+    B --> K["🏦 The bank sees<br/>a short pause,<br/>then everything<br/>goes on"]
+```
+
+- The bank stays on **the same phone call**. Nobody hangs up and calls back.
+- **No payment is sent twice. No payment goes missing.**
+  If the bank had not heard a payment yet, Server B says it again.
+  If the bank had already heard it, the bank's phone line quietly ignores the repeat.
+- The wait is about **5 to 10 seconds**. The bank sees a pause, not an error.
+- You **don't change a single line** of your program. Any Linux program works.
+
+## Before and after
+
+| When the server breaks… | Normal restart | With `ngd` |
+|---|---|---|
+| What the program remembers | 😵 forgets everything | 🧠 remembers everything up to the newest photo |
+| The connection to the bank | 📵 hangs up, has to call back | 📞 the same call keeps going |
+| The payment it was sending | 😬 might be sent twice, or lost | ✅ sent exactly once |
+| Do you change your code? | maybe, to cope with all this | no |
+
+## Two more tricks
+
+```mermaid
+flowchart LR
+    R["🏃 Program<br/>running"] -- "pause" --> S["😴 Asleep in storage<br/>uses no computer at all"]
+    S -- "wake up<br/>on any server" --> R2["🏃 Running again,<br/>same memory,<br/>same connections"]
+```
+
+- 😴 **Pause and wake up.** Put a program to sleep so it uses no computer at all.
+  Wake it up later, on the same server or another one. It carries on as if nothing happened.
+- 🚚 **Move.** Move a running program to another server while it keeps its connections.
+
+## Who is it for?
+
+Programs that run for a long time and must not lose their place: workers that send payments,
+queue workers, trading bots, game and chat servers, long data jobs, AI agents with a lot in their
+memory, and old programs nobody dares to touch.
+
+## What it costs (the honest part)
+
+- ⏱️ **Every message waits a little** (about 60 ms) until the newest photo is safe on the
+  other server. That is fine for important work, but `ngd` is not for super-fast, high-volume traffic.
+- 👯 **Keep at least two copies.** If every copy breaks at the same moment, the memory is gone.
+- 🧑‍🏫 **There is only one router (teacher) today.** Programs keep running while it is down, but
+  nobody can take over until it is back. Details in [Known limits](#known-limits).
+- 🧪 **Tested on Hetzner Cloud and Docker so far.** Check other providers before you rely on them.
+- 🔒 **Use a private network.** The password checks who is calling, but it does not hide the
+  data on its way between servers.
+
+## Try it
+
+You need [Node.js](https://nodejs.org) 24 or later. Nothing on your computer is changed;
+this runs a pretend cluster of servers on your own machine.
+
+```sh
+git clone https://github.com/be-thomas/never-go-down && cd never-go-down
+npm install
+npm run demo
+```
+
+Then smash a server with a hammer (press `h`) and watch the program jump to another one.
+A version you can play in your web browser is coming soon.
+
+---
+
+## For engineers
+
+Everything above, in precise terms. **`kill -9` the server. The TCP connection survives.**
+
+**Zero-code-change high availability for any Linux process.** Transparent failover, live migration
+and pause-to-zero for unmodified long-running programs, built on CRIU checkpoint/restore, nftables
+and WireGuard. No SDK, no sidecar, no rewrite, no lost or duplicated output.
+
 Your worker holds a Postgres connection, a WebSocket, a half-finished job and 2 GB of in-memory
 state. The host dies. Normally that means a restart, a reconnect, a replay and, somewhere, a
 duplicated charge or a lost message.
 
-With `ngd`, a frozen standby on another machine takes over **from the last checkpoint every
-client already saw**, with **the same TCP sockets**, the same PID tree, the same memory. Postgres
-keeps the **same backend connection**. Nobody reconnects. Nothing is sent twice.
+With `ngd`, one copy of the process is ACTIVE and frozen standbys wait on other hosts. When the
+active host dies, a standby resumes from the newest checkpoint. Because no output ever leaves
+before the standbys hold the checkpoint that produced it, that checkpoint already covers
+everything any client has seen. The resumed process has **the same TCP sockets**, the same PID
+tree and the same memory, so Postgres keeps the **same backend connection**. Nobody reconnects.
+Nothing is sent twice.
 
 ```text
 $ docker kill -s KILL node-1          # pull the plug on the active host
@@ -34,7 +152,7 @@ $ docker kill -s KILL node-1          # pull the plug on the active host
   same Postgres backend pid · 0 duplicate rows · 0 missing rows · no TCP reset
 ```
 
-## Why ngd
+### Why ngd
 
 | | Kubernetes / systemd restart | VM high availability | Application-level replication | **ngd** |
 |---|---|---|---|---|
@@ -64,21 +182,21 @@ bulk-throughput paths (see [the cost](#known-limits)).
    which `(node, epoch)` may speak, the floating IP moves, and only then does the standby resume.
    A frozen "zombie" primary that wakes up later is dropped at its own gateway and self-fences.
 
+**Output commit** (one burst of output):
+
 ```mermaid
 sequenceDiagram
-    autonumber
     participant P as Process (unmodified)
-    participant G as Gateway hold (NFQUEUE)
-    participant A as ngd agent (ACTIVE)
-    participant S as Standby(s)
+    participant G as Gateway
+    participant A as ngd agent
+    participant S as Standbys
     participant W as Outside world
-    P->>G: write() → packet
-    Note over G: held, fail-closed
-    G-->>A: first held packet (+5 ms coalesce)
-    A->>A: CRIU dump → page diff → zstd
-    A->>S: checkpoint delta (changed pages, zstd)
-    S-->>A: ack (SHA-256 verified)
-    A->>G: release up to barrier
+    P->>G: sends a packet
+    Note over G: held (fail-closed)
+    G-->>A: output pending
+    A->>S: checkpoint: changed pages only
+    S-->>A: ack
+    A->>G: release
     G->>W: packet leaves the host
 ```
 
@@ -86,47 +204,33 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    C(["Clients / Internet<br/>Postgres, APIs, users"])
-    FIP{{"Floating IP<br/>(provider API)"}}
-    R["ngd-router<br/>heartbeats · epochs · placement<br/>pause/resume/move · SQLite"]
+    R["ngd-router<br/>heartbeats · epochs<br/>placement"]
 
     subgraph N1["node-1 · ACTIVE"]
       direction TB
-      W1["ngd-wk-&lt;id&gt; netns<br/>unmodified process<br/>VIP 10.99.x.y"]
-      G1["ngd-gw-ns<br/>NFQUEUE hold → nftables epoch fence"]
-      A1["ngd-node agent<br/>CRIU checkpoints"]
+      A1["agent<br/>CRIU checkpoints"]
+      W1["your process<br/>(own netns + VIP)"]
+      G1["gateway<br/>hold + epoch fence"]
       W1 --> G1
-      A1 -. dump .-> W1
-      A1 -. release barrier .-> G1
     end
 
-    subgraph N2["node-2 · standby"]
+    subgraph SB["standbys"]
       direction TB
-      I2[("frozen CRIU image<br/>0 CPU")]
-      G2["ngd-gw-ns<br/>fence: not admitted"]
-      A2["ngd-node agent"]
-      A2 --- I2
+      I2[("node-2<br/>frozen image<br/>0 CPU")]
+      I3[("node-3<br/>frozen image<br/>0 CPU")]
     end
 
-    subgraph N3["node-3 · standby"]
-      direction TB
-      I3[("frozen CRIU image")]
-      A3["ngd-node agent"]
-      A3 --- I3
-    end
+    FIP{{"floating IP"}}
+    C(["clients · Postgres · APIs"])
 
+    A1 -. "heartbeat" .-> R
+    A1 -- "changed pages ⇄ ack" --> SB
     G1 ==> FIP ==> C
-    A1 == "page deltas" ==> A2
-    A1 == "page deltas" ==> A3
-    A2 -- ack --> A1
-    A3 -- ack --> A1
-    A1 -. "heartbeat → lease" .-> R
-    A2 -. heartbeat .-> R
-    A3 -. heartbeat .-> R
-    R -. "SET_EPOCH fence" .-> G1
-    R -. "SET_EPOCH fence" .-> G2
-    R -. "move on failover" .-> FIP
 ```
+
+Each node runs one `ngd-node` process (agent + gateway + data plane). Every agent heartbeats to the
+router; the router sets the fence on every gateway (`SET_EPOCH`) and moves the floating IP on
+failover. See [Linux data plane](#linux-data-plane) for the namespaces and nftables rules.
 
 **Failover, step by step:**
 
@@ -139,15 +243,13 @@ sequenceDiagram
     participant F as Floating IP
     participant S as Node 2 (standby)
     A--xR: heartbeats stop (crash, power loss, partition)
-    Note over A: lease expires → holds all output itself
-    R->>R: persist new epoch (never reused)
-    R->>G: SET_EPOCH: only (node-2, epoch+1) may emit
-    R->>F: move VIP to node 2
-    R->>S: PROMOTE (epoch+1)
-    S->>G: verify own fence
-    S->>S: criu restore --tcp-established
-    S-->>R: ACTIVE
-    Note over S: TCP retransmits on the same socket.<br/>No reconnect, no RST, no duplicates.
+    Note over A: lease expires: holds all output
+    R->>R: save new epoch to disk
+    R->>G: fence: only node 2 may send
+    R->>F: move IP to node 2
+    R->>S: PROMOTE
+    S->>S: check fence, then CRIU restore
+    Note over S: same TCP sockets continue.<br/>No reconnect, no duplicates.
 ```
 
 ## Results

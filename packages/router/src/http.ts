@@ -7,6 +7,7 @@ import {
   JsonRouter,
   notFound,
   parseHeartbeat,
+  RpcError,
   requireFields,
   type AgentClient,
   type AgentInventory,
@@ -27,11 +28,33 @@ import {
   type RouterClient,
   type TelemetryHeartbeat,
 } from '@ngd/shared';
+import { NotLeaderError } from './raft.ts';
 import type { Router } from './router.ts';
 
-/** Router control API. Router is passed as a getter so a restarted instance can be swapped in. */
-export function routerRoutes(get: () => Router): JsonRouter {
-  return new JsonRouter()
+/**
+ * Router control API. Router is passed as a getter so a restarted instance can be swapped in.
+ * `after` runs after every handler, before the answer is sent (router HA: wait until the state the
+ * answer reflects is replicated to a majority of routers).
+ *
+ * A router that stops leading mid-request answers 503 NOT_LEADER (not 500): callers that list several
+ * routers move on to the next one on a 503.
+ */
+export function routerRoutes(get: () => Router, opts: { after?: () => Promise<void> } = {}): JsonRouter {
+  const r = new JsonRouter();
+  const on = r.on.bind(r);
+  const after = opts.after;
+  r.on = (method, path, handler) =>
+    on(method, path, async (ctx) => {
+      try {
+        const out = await handler(ctx);
+        if (after) await after();
+        return out;
+      } catch (err) {
+        if (err instanceof NotLeaderError) throw new RpcError(503, 'NOT_LEADER', err.message);
+        throw err;
+      }
+    });
+  return r
     .on('POST', '/workloads', ({ body }) => get().deploy(body))
     .on('GET', '/workloads', () => get().snapshot().workloads)
     .on('GET', '/workloads/:id', ({ params }) => {
@@ -117,21 +140,46 @@ export class HttpAgentClient implements AgentClient {
   }
 }
 
+/**
+ * Agent -> router. Takes one router URL or several (comma-separated, router HA): calls go to the
+ * last router that answered, and move on to the next one when a router is unreachable, has no
+ * leader, or is not serving (503). Followers forward to the leader, so any live router works.
+ */
 export class HttpRouterClient implements RouterClient {
-  private base: string;
+  private bases: string[];
+  private cur = 0;
   private timeoutMs: number;
 
-  constructor(base: string, timeoutMs = 5000) {
-    this.base = base;
+  constructor(base: string | string[], timeoutMs = 5000) {
+    this.bases = (Array.isArray(base) ? base : base.split(',')).map((b) => b.trim()).filter(Boolean);
+    if (!this.bases.length) throw new Error('HttpRouterClient: no router URL');
     this.timeoutMs = timeoutMs;
   }
+  get base(): string {
+    return this.bases[this.cur]!;
+  }
+  private async call<T>(method: string, path: string, body: unknown, timeoutMs: number): Promise<T> {
+    let last: unknown;
+    for (let i = 0; i < this.bases.length; i++) {
+      const at = (this.cur + i) % this.bases.length;
+      try {
+        const out = await callJson<T>(this.bases[at]!, method, path, body, timeoutMs);
+        this.cur = at;
+        return out;
+      } catch (err) {
+        last = err;
+        if (!(err instanceof RpcError) || err.status !== 503) throw err;
+      }
+    }
+    throw last;
+  }
   heartbeat(hb: TelemetryHeartbeat) {
-    return callJson<HeartbeatResponse>(this.base, 'POST', '/nodes/heartbeat', hb, this.timeoutMs);
+    return this.call<HeartbeatResponse>('POST', '/nodes/heartbeat', hb, this.timeoutMs);
   }
   async evictStandby(req: { workloadId: string; standbyNodeId: string; fromNodeId: string; epoch: number }) {
-    await callJson(this.base, 'POST', `/workloads/${encodeURIComponent(req.workloadId)}/evict`, req, this.timeoutMs);
+    await this.call('POST', `/workloads/${encodeURIComponent(req.workloadId)}/evict`, req, this.timeoutMs);
   }
   async requestHandoff(workloadId: string, fromNodeId: string) {
-    await callJson(this.base, 'POST', `/workloads/${encodeURIComponent(workloadId)}/handoff`, { nodeId: fromNodeId }, this.timeoutMs * 4);
+    await this.call('POST', `/workloads/${encodeURIComponent(workloadId)}/handoff`, { nodeId: fromNodeId }, this.timeoutMs * 4);
   }
 }

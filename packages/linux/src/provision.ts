@@ -18,7 +18,7 @@ export interface NodeEnv {
   egress: string | undefined;
   /** NGD_VIP_NEXTHOP: provider router for VIP-addressed traffic between nodes (routed egress). */
   vipNexthop?: string;
-  /** NGD_ROUTER: where WireGuard public keys are published and looked up (hosts share no disk). */
+  /** NGD_ROUTER: where WireGuard public keys are published and looked up (hosts share no disk); comma-separated with router HA. */
   routerUrl?: string;
 }
 
@@ -120,22 +120,31 @@ function readKeyFile(dir: string, nodeId: string): string | null {
   return existsSync(f) ? readFileSync(f, 'utf8').trim() || null : null;
 }
 
+/** NGD_ROUTER may list several routers (router HA): try each until one answers. */
+const routerUrls = (spec: string) => spec.split(',').map((u) => u.trim().replace(/\/$/, '')).filter(Boolean);
+
 async function publishMeshKey(routerUrl: string, nodeId: string, publicKey: string): Promise<boolean> {
-  try {
-    const r = await fetch(`${routerUrl}/nodes/mesh-key`, { method: 'POST', headers: { ...authHeaders(), 'content-type': 'application/json' }, body: JSON.stringify({ nodeId, publicKey }), signal: AbortSignal.timeout(3000) });
-    return r.ok;
-  } catch {
-    return false;
+  for (const url of routerUrls(routerUrl)) {
+    try {
+      const r = await fetch(`${url}/nodes/mesh-key`, { method: 'POST', headers: { ...authHeaders(), 'content-type': 'application/json' }, body: JSON.stringify({ nodeId, publicKey }), signal: AbortSignal.timeout(3000) });
+      if (r.ok) return true;
+    } catch {
+      /* next router */
+    }
   }
+  return false;
 }
 
 async function fetchMeshKeys(routerUrl: string): Promise<Record<string, string> | null> {
-  try {
-    const r = await fetch(`${routerUrl}/nodes/mesh-keys`, { headers: authHeaders(), signal: AbortSignal.timeout(3000) });
-    return r.ok ? ((await r.json()) as Record<string, string>) : null;
-  } catch {
-    return null;
+  for (const url of routerUrls(routerUrl)) {
+    try {
+      const r = await fetch(`${url}/nodes/mesh-keys`, { headers: authHeaders(), signal: AbortSignal.timeout(3000) });
+      if (r.ok) return (await r.json()) as Record<string, string>;
+    } catch {
+      /* next router */
+    }
   }
+  return null;
 }
 
 /**

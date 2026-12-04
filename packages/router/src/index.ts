@@ -4,3 +4,6 @@ export * from './scheduler.ts';
 export * from './http.ts';
 export * from './gateway-fanout.ts';
 export * from './floating-ip.ts';
+export * from './raft.ts';
+export * from './replicated-store.ts';
+export * from './ha.ts';

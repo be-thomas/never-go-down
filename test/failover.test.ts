@@ -604,6 +604,30 @@ test('a heartbeat built mid-promotion (still PROMOTING at the new epoch) does no
   c.stop();
 });
 
+test('a heartbeat built before the promotion (standby at the old epoch) that arrives late does not fail over the fresh ACTIVE', async () => {
+  // With several routers an agent retries the same heartbeat on the next router after a timeout,
+  // so a report from before the PROMOTE can land after it.
+  const { c, clock, events } = await bootCluster();
+  const a = await deploy(c, clock, { name: 'late', redundancy: 2 });
+  await run(c, clock, 3000);
+  const to = c.router.replicasOf('late').find((r) => r.nodeId !== a)!.nodeId;
+  const n = c.nodes.get(to)!;
+  const before = (n.agent as unknown as { reports(): Array<{ workloadId: string; state: string; epoch: number }> }).reports().map((r) => ({ ...r }));
+  assert.equal(before.find((r) => r.workloadId === 'late')!.state, 'PASSIVE_STANDBY');
+  await c.router.move('late', { to });
+  await run(c, clock, 500);
+  assert.deepEqual(c.activeNodes('late'), [to]);
+  const epoch = c.router.workloads.get('late')!.epoch;
+  assert.ok(before.find((r) => r.workloadId === 'late')!.epoch < epoch);
+  const spec = n.spec;
+  c.router.heartbeat({ nodeId: to, provider: spec.provider, region: spec.region, platform: spec.platform, address: `sim://${to}`, sentAt: clock.now() - 1500, nodeLatencyMs: null, replicas: before } as never);
+  await run(c, clock, 5000);
+  assert.deepEqual(c.activeNodes('late'), [to], 'still ACTIVE where it was promoted');
+  assert.equal(c.router.workloads.get('late')!.epoch, epoch, 'no second failover');
+  assert.equal(eventsNamed(events, 'replica.active_missing').length, 0);
+  c.stop();
+});
+
 test('self-fence: concurrent fences run once, and a failing network lock still kills the process (never orphaned)', async () => {
   const { c, clock, events } = await bootCluster();
   const active = await deploy(c, clock, { name: 'sf', command: ['app'], redundancy: 2 });

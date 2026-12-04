@@ -2,7 +2,9 @@
 # the host network):
 #   edge      the "provider": floating-IP fabric (routes each VIP to its node, anti-spoofing)
 #             + the internet side (Postgres shares its network namespace, a TCP echo peer)
-#   control   ngd-router (SQLite), SET_EPOCH fan-out to every node's gateway, fabric floating IPs
+#   control, control-2, control-3
+#             three ngd-routers (router HA: Raft leader election, replicated SQLite state),
+#             SET_EPOCH fan-out to every node's gateway, fabric floating IPs
 #   node-1..3 ngd-node: ngd-gw-ns + nftables + NFQUEUE + WireGuard + conntrackd + CRIU agent
 #
 #   scripts/e2e.sh            # build, start, run packages/linux/e2e/*.e2e.ts from the host via docker + HTTP
@@ -31,10 +33,17 @@ x-node-env: &node-env
   NGD_EGRESS: routed
   # Workload -> workload across nodes: VIP-addressed traffic goes to the provider fabric.
   NGD_VIP_NEXTHOP: 172.31.0.100
-  NGD_ROUTER: http://172.31.0.5:7300
+  NGD_ROUTER: http://172.31.0.5:7300,http://172.31.0.6:7300,http://172.31.0.7:7300
   NGD_HEARTBEAT_MS: "1000"
   # Every control API checks it (dev value; production: --cluster-token, see README).
   NGD_CLUSTER_TOKEN: &token ngd-dev-cluster-token-not-a-secret
+
+x-router: &router
+  image: ngd-node:dev
+  init: true
+  environment:
+    NGD_CLUSTER_TOKEN: *token
+    NGD_ROUTERS: router-1=http://172.31.0.5:7300,router-2=http://172.31.0.6:7300,router-3=http://172.31.0.7:7300
 
 services:
   edge:
@@ -69,31 +78,34 @@ services:
     depends_on: [edge]
 
   control:
-    image: ngd-node:dev
-    init: true
-    environment:
-      NGD_CLUSTER_TOKEN: *token
-    volumes:
-      - .:/ngd:ro
-      - snapshots:/shared/snapshots
-      - router-db:/data
-    command:
-      - node
-      - --disable-warning=ExperimentalWarning
-      - /ngd/packages/router/src/bin.ts
-      - --host=0.0.0.0
-      - --port=7300
-      - --db=/data/router.db
-      - --snapshots=/shared/snapshots
-      - --gateways=node-1=http://172.31.0.11:7400,node-2=http://172.31.0.12:7400,node-3=http://172.31.0.13:7400
-      - --floating-ip=fabric:http://172.31.0.100:9000
-      - --heartbeat-timeout=4000
-      - --rpc-timeout=8000
+    <<: *router
+    volumes: [".:/ngd:ro", "snapshots:/shared/snapshots", "router-db-1:/data"]
+    command: ["node", "--disable-warning=ExperimentalWarning", "/ngd/packages/router/src/bin.ts", "--id=router-1", "--host=0.0.0.0", "--port=7300", "--db=/data/router.db", "--snapshots=/shared/snapshots", "--gateways=node-1=http://172.31.0.11:7400,node-2=http://172.31.0.12:7400,node-3=http://172.31.0.13:7400", "--floating-ip=fabric:http://172.31.0.100:9000", "--heartbeat-timeout=4000", "--rpc-timeout=8000"]
     ports:
       - "127.0.0.1:17300:7300"
     networks:
       dc:
         ipv4_address: 172.31.0.5
+
+  control-2:
+    <<: *router
+    volumes: [".:/ngd:ro", "snapshots:/shared/snapshots", "router-db-2:/data"]
+    command: ["node", "--disable-warning=ExperimentalWarning", "/ngd/packages/router/src/bin.ts", "--id=router-2", "--host=0.0.0.0", "--port=7300", "--db=/data/router.db", "--snapshots=/shared/snapshots", "--gateways=node-1=http://172.31.0.11:7400,node-2=http://172.31.0.12:7400,node-3=http://172.31.0.13:7400", "--floating-ip=fabric:http://172.31.0.100:9000", "--heartbeat-timeout=4000", "--rpc-timeout=8000"]
+    ports:
+      - "127.0.0.1:17301:7300"
+    networks:
+      dc:
+        ipv4_address: 172.31.0.6
+
+  control-3:
+    <<: *router
+    volumes: [".:/ngd:ro", "snapshots:/shared/snapshots", "router-db-3:/data"]
+    command: ["node", "--disable-warning=ExperimentalWarning", "/ngd/packages/router/src/bin.ts", "--id=router-3", "--host=0.0.0.0", "--port=7300", "--db=/data/router.db", "--snapshots=/shared/snapshots", "--gateways=node-1=http://172.31.0.11:7400,node-2=http://172.31.0.12:7400,node-3=http://172.31.0.13:7400", "--floating-ip=fabric:http://172.31.0.100:9000", "--heartbeat-timeout=4000", "--rpc-timeout=8000"]
+    ports:
+      - "127.0.0.1:17302:7300"
+    networks:
+      dc:
+        ipv4_address: 172.31.0.7
 
   node-1:
     <<: *node
@@ -137,7 +149,9 @@ services:
 volumes:
   wg-keys: {}
   snapshots: {}
-  router-db: {}
+  router-db-1: {}
+  router-db-2: {}
+  router-db-3: {}
 
 networks:
   dc:

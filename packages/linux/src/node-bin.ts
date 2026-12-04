@@ -5,6 +5,7 @@
 //
 //   NGD_NODE=node-1 NGD_INDEX=1 NGD_PEERS=... NGD_EGRESS=routed \
 //   NGD_ROUTER=http://172.30.0.5:7300 NGD_ADDR=172.30.0.11 node packages/linux/src/node-bin.ts
+//   (router HA: NGD_ROUTER=http://10.0.0.5:7300,http://10.0.0.6:7300,http://10.0.0.7:7300)
 import { Agent, agentRoutes, HttpPeerClient } from '@ngd/agent';
 import { Gateway, gatewayRoutes } from '@ngd/gateway';
 import { HttpRouterClient } from '@ngd/router';

@@ -3,12 +3,17 @@
 // happens inside the containers.
 import { execFileSync } from 'node:child_process';
 
-export const ROUTER = process.env.NGD_E2E_ROUTER ?? 'http://127.0.0.1:17300';
+/** Every router (router HA). `api()` uses the first one that answers; followers forward to the leader. */
+export const ROUTERS = (process.env.NGD_E2E_ROUTERS ?? process.env.NGD_E2E_ROUTER ?? 'http://127.0.0.1:17300,http://127.0.0.1:17301,http://127.0.0.1:17302').split(',');
+export const ROUTER = ROUTERS[0]!;
+/** Router containers, in the same order as ROUTERS. */
+export const ROUTER_SVCS = ['control', 'control-2', 'control-3'] as const;
 export const EDGE_STATS = process.env.NGD_E2E_EDGE_STATS ?? 'http://127.0.0.1:17001/stats';
 export const PROJECT = 'ngd-cluster';
 export const NODES = ['node-1', 'node-2', 'node-3'] as const;
 export const EDGE_IP = '172.31.0.100';
 export const ROUTER_IP = '172.31.0.5';
+export const ROUTER_IPS = ['172.31.0.5', '172.31.0.6', '172.31.0.7'];
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const log = (event: string, fields: Record<string, unknown> = {}) => console.log(JSON.stringify({ event, ...fields }));
@@ -32,10 +37,37 @@ export function powerOff(...svcs: string[]) {
 export const psql =(sql: string) => docker('exec', container('postgres'), 'psql', '-U', 'ngd', '-At', '-F', '|', '-c', sql);
 
 export async function api<T>(method: string, path: string, body?: unknown, timeoutMs = 120_000): Promise<T> {
-  const res = await fetch(ROUTER + path, { method, headers: { authorization: `Bearer ${process.env.NGD_E2E_TOKEN ?? 'ngd-dev-cluster-token-not-a-secret'}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
-  return (text ? JSON.parse(text) : undefined) as T;
+  let last: Error | undefined;
+  for (const base of ROUTERS) {
+    let res: Response;
+    try {
+      res = await fetch(base + path, { method, headers: { authorization: `Bearer ${process.env.NGD_E2E_TOKEN ?? 'ngd-dev-cluster-token-not-a-secret'}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      last = err as Error; // this router is down: try the next one
+      continue;
+    }
+    const text = await res.text();
+    if (res.status === 503) {
+      last = new Error(`${method} ${path}: 503 ${text}`); // no leader reachable from this router
+      continue;
+    }
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+  throw last ?? new Error(`${method} ${path}: no router answered`);
+}
+
+/** The router container currently leading (asks each router's /healthz). */
+export async function routerLeader(): Promise<string | null> {
+  for (let i = 0; i < ROUTERS.length; i++) {
+    try {
+      const h = (await (await fetch(ROUTERS[i] + '/healthz', { signal: AbortSignal.timeout(2000) })).json()) as { role: string; ready: boolean };
+      if (h.role === 'leader' && h.ready) return ROUTER_SVCS[i]!;
+    } catch {
+      /* down */
+    }
+  }
+  return null;
 }
 
 export async function waitFor<T>(what: string, fn: () => Promise<T | false> | T | false, timeoutMs = 60_000, everyMs = 250): Promise<T> {

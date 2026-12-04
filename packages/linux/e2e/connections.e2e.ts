@@ -36,7 +36,9 @@ import {
   powerOff,
   protectedBy,
   psql,
-  ROUTER_IP,
+  ROUTER_IPS,
+  ROUTER_SVCS,
+  routerLeader,
   sh,
   sleep,
   StallMeter,
@@ -262,7 +264,7 @@ const healNft = (node: string) =>
 
 /** Undo every fault a scenario may have left behind, so one failure never cascades. */
 function restoreCluster() {
-  for (const svc of ["control", "node-1", "node-2", "node-3"]) {
+  for (const svc of [...ROUTER_SVCS, "node-1", "node-2", "node-3"]) {
     const st = docker("inspect", "-f", "{{.State.Status}}", container(svc));
     if (st === "paused") docker("unpause", container(svc));
     else if (st !== "running") docker("start", container(svc));
@@ -478,11 +480,38 @@ const SCENARIOS: Scenario[] = [
   },
   {
     key: "router-restart",
-    title: "Control plane restart (router process killed and restarted)",
+    title: "Whole control plane restart (every router killed and restarted at once)",
     run: async () => {
-      docker("restart", "-t", "0", container("control"));
+      docker("restart", "-t", "0", ...ROUTER_SVCS.map(container));
       await allLive();
       await sleep(5000);
+    },
+  },
+  {
+    key: "router-leader-kill",
+    title: "SIGKILL of the leader router (the others elect a new one)",
+    run: async () => {
+      const lead = await waitFor("a leader router", async () => (await routerLeader()) ?? false, 30_000, 500);
+      docker("kill", "-s", "KILL", container(lead));
+      await waitFor("a new leader router", async () => {
+        const l = await routerLeader();
+        return l && l !== lead ? l : false;
+      }, 30_000, 250);
+      await sleep(8000); // longer than a node heartbeat timeout: nothing may fail over
+      docker("start", container(lead));
+      await allLive();
+    },
+  },
+  {
+    key: "router-leader-and-active-kill",
+    title: "SIGKILL of the leader router AND the ACTIVE node at the same moment",
+    run: async () => {
+      const lead = await waitFor("a leader router", async () => (await routerLeader()) ?? false, 30_000, 500);
+      docker("kill", "-s", "KILL", container(lead));
+      powerOff(V);
+      await waitActive(ON_V, (n) => n !== V, `failover by the newly elected router`);
+      docker("start", container(lead));
+      docker("start", container(V));
     },
   },
   {
@@ -601,12 +630,12 @@ const SCENARIOS: Scenario[] = [
       "ACTIVE node cut off from the router only (still reaches peers and the internet)",
     run: async () => {
       nft(V, [
-        "  chain o { type filter hook output priority -10; policy accept; ip daddr " +
-          ROUTER_IP +
-          " drop; }",
-        "  chain i { type filter hook input priority -10; policy accept; ip saddr " +
-          ROUTER_IP +
-          " drop; }",
+        "  chain o { type filter hook output priority -10; policy accept; ip daddr { " +
+          ROUTER_IPS.join(", ") +
+          " } drop; }",
+        "  chain i { type filter hook input priority -10; policy accept; ip saddr { " +
+          ROUTER_IPS.join(", ") +
+          " } drop; }",
       ]);
       try {
         await waitActive(
@@ -670,12 +699,12 @@ const SCENARIOS: Scenario[] = [
   {
     key: "router-down-node-kill",
     title:
-      "Router down AND the ACTIVE node killed; router comes back and fails over",
+      "Every router down AND the ACTIVE node killed; the routers come back and fail over",
     run: async () => {
-      docker("kill", "-s", "KILL", container("control"));
+      docker("kill", "-s", "KILL", ...ROUTER_SVCS.map(container));
       powerOff(V);
       await sleep(5000);
-      docker("start", container("control"));
+      docker("start", ...ROUTER_SVCS.map(container));
       await waitActive(
         ON_V,
         (n) => n !== V,

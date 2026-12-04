@@ -46,7 +46,7 @@ import {
   poolBaseline,
 } from '@ngd/shared';
 import { pickNode } from './scheduler.ts';
-import type { RouterStore } from './store.ts';
+import type { RouterStateStore } from './store.ts';
 
 const S = ReplicaState;
 
@@ -89,7 +89,7 @@ export const DEFAULT_ROUTER_CONFIG: RouterConfig = {
 export interface RouterDeps {
   clock: Clock;
   events: EventLog;
-  store: RouterStore;
+  store: RouterStateStore;
   agents: AgentClient;
   gateway: GatewayClient;
   /** Where paused workloads live. Used to recover pauses whose RPC response was lost and to delete consumed snapshots. */

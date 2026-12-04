@@ -1,13 +1,38 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { ClusterNode, FencingEpoch, ReplicaRecord, WorkloadRecord } from '@ngd/shared';
 
+/** What the router needs from its durable state (local SQLite, or replicated through Raft). */
+export interface RouterStateStore {
+  saveNode(n: ClusterNode): void;
+  saveWorkload(w: WorkloadRecord): void;
+  deleteWorkload(id: string): void;
+  saveReplica(r: ReplicaRecord): void;
+  deleteReplica(workloadId: string, nodeId: string): void;
+  appendEpoch(e: FencingEpoch): void;
+  getMeta(k: string): string | null;
+  setMeta(k: string, v: string): void;
+  loadNodes(): ClusterNode[];
+  loadWorkloads(): WorkloadRecord[];
+  loadReplicas(): ReplicaRecord[];
+  epochHistory(workloadId: string): FencingEpoch[];
+}
+
+/** Every row of the router state, for Raft snapshots. */
+export interface RouterStateDump {
+  nodes: ClusterNode[];
+  workloads: WorkloadRecord[];
+  replicas: ReplicaRecord[];
+  epochs: FencingEpoch[];
+  meta: Array<[string, string]>;
+}
+
 /**
  * Durable router state (SQLite, synchronous write-through). Writes complete
  * before the call returns, so an epoch is on disk before the gateway is asked
  * to fence it.
  */
-export class RouterStore {
-  private db: DatabaseSync;
+export class RouterStore implements RouterStateStore {
+  readonly db: DatabaseSync;
 
   constructor(path = ':memory:') {
     this.db = new DatabaseSync(path);
@@ -63,6 +88,44 @@ export class RouterStore {
   }
   epochHistory(workloadId: string): FencingEpoch[] {
     return (this.db.prepare('SELECT json FROM epochs WHERE workload_id = ? ORDER BY epoch').all(workloadId) as Array<{ json: string }>).map((r) => JSON.parse(r.json));
+  }
+
+  /** Run `fn` atomically (nested calls join the outer transaction). */
+  transaction<T>(fn: () => T): T {
+    if (this.db.isTransaction) return fn();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const out = fn();
+      this.db.exec('COMMIT');
+      return out;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /** Every row, excluding meta keys starting with `skipMetaPrefix`. */
+  dump(skipMetaPrefix = 'raft.'): RouterStateDump {
+    return {
+      nodes: this.loadNodes(),
+      workloads: this.loadWorkloads(),
+      replicas: this.loadReplicas(),
+      epochs: this.all<FencingEpoch>('SELECT json FROM epochs ORDER BY workload_id, epoch'),
+      meta: (this.db.prepare('SELECT k, v FROM meta').all() as Array<{ k: string; v: string }>).filter((r) => !r.k.startsWith(skipMetaPrefix)).map((r) => [r.k, r.v]),
+    };
+  }
+
+  /** Replace every row with `d` (meta keys starting with `keepMetaPrefix` are kept). */
+  replaceAll(d: RouterStateDump, keepMetaPrefix = 'raft.') {
+    this.transaction(() => {
+      for (const t of ['nodes', 'workloads', 'replicas', 'epochs']) this.db.exec(`DELETE FROM ${t}`);
+      this.db.prepare('DELETE FROM meta WHERE substr(k, 1, ?) != ?').run(keepMetaPrefix.length, keepMetaPrefix);
+      for (const n of d.nodes) this.saveNode(n);
+      for (const w of d.workloads) this.saveWorkload(w);
+      for (const r of d.replicas) this.saveReplica(r);
+      for (const e of d.epochs) this.appendEpoch(e);
+      for (const [k, v] of d.meta) this.setMeta(k, v);
+    });
   }
 
   close() {

@@ -4,14 +4,21 @@
 #   curl -sSL https://<your-host>/install.sh | sudo sh -s -- \
 #        --source https://<your-host>/ngd.tar.gz --role node \
 #        --node-id node-1 --index 1 --addr 10.0.0.11 \
-#        --peers node-2=2@10.0.0.12,node-3=3@10.0.0.13 --router http://10.0.0.5:7300 \
+#        --peers node-2=2@10.0.0.12,node-3=3@10.0.0.13 \
+#        --router http://10.0.0.5:7300,http://10.0.0.6:7300,http://10.0.0.7:7300 \
 #        --cluster-token "$NGD_CLUSTER_TOKEN"
 #        [--egress routed|floating:<vip>=<ip>,...] [--vip-nexthop <provider router for VIPs>]
 #
 #   ... | sudo sh -s -- --source <dir|tar.gz url> --role router \
+#        --router-id router-1 \
+#        --routers router-1=http://10.0.0.5:7300,router-2=http://10.0.0.6:7300,router-3=http://10.0.0.7:7300 \
 #        --gateways node-1=http://10.0.0.11:7400,node-2=http://10.0.0.12:7400 \
 #        --cluster-token "$NGD_CLUSTER_TOKEN" \
 #        --floating-ip 'hetzner:{"floatingIps":{"10.99.0.2":123},"servers":{"node-1":1001}}'
+#
+# Router HA: run 3 (or 5) routers with the same --routers list and their own --router-id; they
+# elect a leader by majority vote and replicate their state. Give nodes every router in --router.
+# One router (no --routers) also works, without HA.
 #
 # Idempotent: re-running upgrades the code and helpers and keeps existing /etc/ngd/*.env unless
 # --force-config. --no-systemd skips unit installation/start (containers, image builds, CI).
@@ -20,13 +27,13 @@
 set -eu
 
 ROLE=node SOURCE= NODE_ID= INDEX= ADDR= PEERS= ROUTER=http://127.0.0.1:7300 EGRESS=routed
-VIP_NEXTHOP= GATEWAYS= FLOATING_IP= TOKEN= NO_TOKEN=0 SNAPSHOTS=/var/lib/ngd/snapshots SYSTEMD=1 FORCE_CONFIG=0 SKIP_DEPS=0
+VIP_NEXTHOP= GATEWAYS= ROUTER_ID=router-1 ROUTERS= FLOATING_IP= TOKEN= NO_TOKEN=0 SNAPSHOTS=/var/lib/ngd/snapshots SYSTEMD=1 FORCE_CONFIG=0 SKIP_DEPS=0
 NODE_VERSION=${NGD_NODE_VERSION:-24.11.1}
 PREFIX=/opt/ngd
 
 die() { echo "ngd-install: error: $*" >&2; exit 1; }
 say() { echo "ngd-install: $*"; }
-usage() { sed -n '2,19p' "$0" 2>/dev/null || true; exit "${1:-0}"; }
+usage() { sed -n '2,24p' "$0" 2>/dev/null || true; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,6 +47,8 @@ while [ $# -gt 0 ]; do
     --egress) EGRESS=$2; shift ;;
     --vip-nexthop) VIP_NEXTHOP=$2; shift ;;
     --gateways) GATEWAYS=$2; shift ;;
+    --router-id) ROUTER_ID=$2; shift ;;
+    --routers) ROUTERS=$2; shift ;;
     --floating-ip) FLOATING_IP=$2; shift ;;
     --cluster-token) TOKEN=$2; shift ;;
     --insecure-no-token) NO_TOKEN=1 ;;
@@ -58,6 +67,10 @@ done
 [ "${ID:-}" = ubuntu ] || die "Ubuntu required (found ${ID:-unknown})"
 case "${VERSION_ID:-}" in 22.04|24.04) ;; *) say "warning: untested Ubuntu ${VERSION_ID:-?}" ;; esac
 case "$ROLE" in node|router|all) ;; *) die "--role must be node, router or all" ;; esac
+echo "$ROUTER_ID" | grep -Eq '^[a-z0-9-]{1,63}$' || die "--router-id must be lowercase letters, digits and dashes"
+if [ -n "$ROUTERS" ]; then
+  case ",$ROUTERS," in *",$ROUTER_ID=http"*) ;; *) die "--routers must include this router (--router-id $ROUTER_ID=http://...)" ;; esac
+fi
 [ -n "$SOURCE" ] || die "--source <dir | .tar.gz URL> is required"
 if [ -n "$TOKEN" ]; then
   echo "$TOKEN" | grep -Eq '^[A-Za-z0-9._~+/=-]{24,}$' || die "--cluster-token must be at least 24 characters of [A-Za-z0-9._~+/=-] (e.g. openssl rand -hex 32)"
@@ -158,7 +171,7 @@ NGD_CLUSTER_TOKEN=$TOKEN
 UV_USE_IO_URING=0"
 fi
 if [ "$ROLE" != node ]; then
-  write_env /etc/ngd/router.env "NGD_ROUTER_ARGS=\"--host=0.0.0.0 --port=7300 --db=/var/lib/ngd/router/router.db --snapshots=$SNAPSHOTS${GATEWAYS:+ --gateways=$GATEWAYS} --heartbeat-timeout=4000\"
+  write_env /etc/ngd/router.env "NGD_ROUTER_ARGS=\"--host=0.0.0.0 --port=7300 --db=/var/lib/ngd/router/router.db --snapshots=$SNAPSHOTS${GATEWAYS:+ --gateways=$GATEWAYS} --heartbeat-timeout=4000 --id=$ROUTER_ID${ROUTERS:+ --routers=$ROUTERS}\"
 NGD_FLOATING_IP='$FLOATING_IP'
 NGD_CLUSTER_TOKEN=$TOKEN
 # HCLOUD_TOKEN=...   (for --floating-ip hetzner:...)"

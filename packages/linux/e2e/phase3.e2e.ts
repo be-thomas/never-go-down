@@ -7,12 +7,12 @@
 //      duplicate (or missing) rows.
 //   2. pause for 60s, then `resume --on <another node>`: same Postgres socket, no RST.
 //   3. A frozen primary (docker pause) is failed over; when it thaws, the zombie writes nothing.
+import { api as harnessApi } from './harness.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { before, test } from 'node:test';
 import { powerOff } from './harness.ts';
 
-const ROUTER = process.env.NGD_E2E_ROUTER ?? 'http://127.0.0.1:17300';
 const PROJECT = 'ngd-cluster';
 const WID = `pgw-${Date.now().toString(36)}`;
 const PAUSE_MS = Number(process.env.NGD_E2E_PAUSE_MS ?? 60_000);
@@ -23,12 +23,7 @@ const docker = (...args: string[]) => execFileSync('docker', args, { encoding: '
 const container = (svc: string) => `${PROJECT}-${svc}-1`;
 const psql = (sql: string) => docker('exec', container('postgres'), 'psql', '-U', 'ngd', '-At', '-F', '|', '-c', sql);
 
-async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(ROUTER + path, { method, headers: { authorization: `Bearer ${process.env.NGD_E2E_TOKEN ?? 'ngd-dev-cluster-token-not-a-secret'}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60_000) });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
-  return (text ? JSON.parse(text) : undefined) as T;
-}
+const api = <T>(method: string, path: string, body?: unknown) => harnessApi<T>(method, path, body, 60_000);
 
 interface WView {
   epoch: number;

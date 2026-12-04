@@ -297,8 +297,12 @@ export class Router {
       // PROMOTING at our epoch is a heartbeat built while the promotion we already saw succeed was
       // still finishing (it raced the PROMOTE reply), not a missing ACTIVE.
       const promotingNow = !!rep && rep.state === S.PROMOTING && rep.epoch === r.epoch;
+      // A report below the epoch we saw it promoted at was built before that PROMOTE succeeded (an
+      // agent never goes back to an older epoch after a successful promotion): with several
+      // routers, a heartbeat retried on the next router after a timeout arrives this late.
+      const builtBefore = !!rep && rep.epoch < r.epoch;
       const gone =
-        (r.state === S.ACTIVE && !promotingNow && (!rep || (rep.state !== S.ACTIVE && rep.state !== S.DRAINING && rep.state !== S.PAUSING))) ||
+        (r.state === S.ACTIVE && !promotingNow && !builtBefore &&(!rep || (rep.state !== S.ACTIVE && rep.state !== S.DRAINING && rep.state !== S.PAUSING))) ||
         (r.state === S.RESUMING && (!rep || (rep.state !== S.RESUMING && rep.state !== S.ACTIVE)));
       if (gone) {
         if (!this.missingActive.has(key(wid, node.id))) this.log.warn('replica.active_missing', { workloadId: wid, nodeId: node.id, reportedState: rep?.state ?? null });

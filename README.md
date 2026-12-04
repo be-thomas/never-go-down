@@ -88,7 +88,7 @@ sequenceDiagram
 flowchart LR
     C(["Clients / Internet<br/>Postgres, APIs, users"])
     FIP{{"Floating IP<br/>(provider API)"}}
-    R["ngd-router<br/>heartbeats · epochs · placement<br/>pause/resume/move · SQLite"]
+    R["ngd-router × 3 (Raft)<br/>one elected leader · state on a majority<br/>heartbeats · epochs · placement · SQLite"]
 
     subgraph N1["node-1 · ACTIVE"]
       direction TB
@@ -215,13 +215,24 @@ export NGD_CLUSTER_TOKEN=$(openssl rand -hex 32)   # same secret on every host
 
 curl -sSL https://<host>/install.sh | sudo sh -s -- --source https://<host>/ngd.tar.gz \
   --role node --node-id node-1 --index 1 --addr 10.0.0.11 \
-  --peers node-2=2@10.0.0.12,node-3=3@10.0.0.13 --router http://10.0.0.5:7300 \
+  --peers node-2=2@10.0.0.12,node-3=3@10.0.0.13 \
+  --router http://10.0.0.5:7300,http://10.0.0.6:7300,http://10.0.0.7:7300 \
   --cluster-token "$NGD_CLUSTER_TOKEN"
+
+# three routers (run on 10.0.0.5, .6 and .7 with --router-id router-1, router-2, router-3)
 curl -sSL https://<host>/install.sh | sudo sh -s -- --source https://<host>/ngd.tar.gz \
-  --role router --gateways node-1=http://10.0.0.11:7400,node-2=http://10.0.0.12:7400,node-3=http://10.0.0.13:7400 \
+  --role router --router-id router-1 \
+  --routers router-1=http://10.0.0.5:7300,router-2=http://10.0.0.6:7300,router-3=http://10.0.0.7:7300 \
+  --gateways node-1=http://10.0.0.11:7400,node-2=http://10.0.0.12:7400,node-3=http://10.0.0.13:7400 \
   --cluster-token "$NGD_CLUSTER_TOKEN" \
   --floating-ip 'hetzner:{"floatingIps":{"10.99.0.2":123},"servers":{"node-1":1001,"node-2":1002,"node-3":1003}}'
 ```
+
+The three routers elect a leader by majority vote (Raft) and keep identical state. Lose any one
+of them and another takes over in a few seconds; the workloads do not move because of it. A
+router can share a host with a node (`--role all`). One router without `--routers` also works,
+without router HA. With HA, give every router the same `HCLOUD_TOKEN` (floating IP) and make
+`--snapshots` storage that every router can read (it holds paused workloads).
 
 Then deploy any command, with two copies:
 
@@ -266,8 +277,9 @@ The installer:
 
 ## Router API
 
-All calls need `Authorization: Bearer $NGD_CLUSTER_TOKEN`. The router also streams structured
-events over WebSocket at `/events`.
+All calls need `Authorization: Bearer $NGD_CLUSTER_TOKEN`. Send them to any router: followers
+forward to the leader. Each router also streams its own structured events over WebSocket at
+`/events` (failovers are in the leader's), and `GET /raft/status` shows its role, term and leader.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -301,7 +313,8 @@ events over WebSocket at `/events`.
    - A standby whose pushes keep failing is evicted *through the router* before output is released
      without it. It is then not placed on the same host again for 30 s.
 5. **Router lease and self-fencing.** A node releases output only while it holds a live router
-   lease. A node cut off from the router stops emitting on its own, and a thawed zombie kills its
+   lease. The routers elect one leader by majority vote (Raft); only the leader grants leases, and
+   only while a majority still follows it, so two routers can never both let a copy speak. A node cut off from the router stops emitting on its own, and a thawed zombie kills its
    stale copies the moment it hears it was replaced.
 6. **Startup reconciliation.** A restarted router first asks every agent for its inventory and the
    gateway for its fences. It adopts the highest epoch seen anywhere, fences stale ACTIVEs, never
@@ -419,9 +432,11 @@ exponential timer. No packet is lost and no connection is reset.
 
 Read these before you deploy. They are the honest edges of the design.
 
-- **Single router (v1.0).** The router is one process with SQLite; router HA (Raft) is not built
-  yet. Running workloads keep running when it is down, but failovers wait for it, and an outage
-  longer than the lease (6 s by default) holds output until it is back (held, not dropped).
+- **Routers need a majority.** Run 3 (or 5) routers. With 3, one can be lost at any time; if two
+  are down, the last one refuses to act (it cannot tell a dead peer from a partition). Running
+  workloads keep running, but failovers wait for a majority again, and after the lease (6 s by
+  default) output is held until then (held, not dropped). Router membership is static: to replace
+  a router host, reuse its id and address. A single router (no `--routers`) has no HA.
 - **Strict holding costs one checkpoint round trip per request/response exchange.** Measured on
   the dev cluster (`bench.e2e.ts`): one message in flight runs at p50 0.07 ms / 16,500 msg/s
   directly, p50 59 ms / 16 msg/s at N=1 and p50 66 ms / 14 msg/s at N=2. With 64 1 KB messages in

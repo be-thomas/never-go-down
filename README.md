@@ -13,11 +13,11 @@
 
 [The story](#the-story-in-one-minute) · [Before and after](#before-and-after) · [Try it](#try-it) · [For engineers](#for-engineers) · [Install](#install-on-ubuntu-2204-or-2404) · [Limits](#known-limits) · [FAQ](#faq)
 
-<a href="https://be-thomas.github.io/never-go-down/"><img src="docs/game.png" width="760" alt="Break the Server: a normal computer that gets smashed forgets its count; with Never Go Down, a helper takes over and keeps counting"></a>
+<a href="https://be-thomas.github.io/never-go-down/"><img src="docs/game.png" width="760" alt="Break the Server: a normal computer that gets smashed forgets its count; with Never Go Down, a PASSIVE copy becomes ACTIVE and the program keeps counting"></a>
 
 ### 🔨 [Play "Break the Server" in your browser →](https://be-thomas.github.io/never-go-down/)
 
-Smash a computer with a hammer. A normal one forgets everything; with `ngd` the program keeps counting.<br>
+Smash or restart computers. A normal one forgets everything; with `ngd` a PASSIVE copy becomes ACTIVE and the program keeps counting.<br>
 30 seconds, nothing to install.
 
 </div>

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Break the Server · Never Go Down</title>
-<meta name="description" content="A tiny game: smash a computer with a hammer and see if it forgets its count. A normal computer forgets. With Never Go Down, the program keeps going.">
+<meta name="description" content="A tiny game: smash a computer with a hammer and see if the program forgets its count. A normal computer forgets. With Never Go Down, a PASSIVE copy becomes ACTIVE and the program keeps counting.">
 <meta property="og:title" content="Break the Server 🔨 Can you make it forget?">
-<meta property="og:description" content="Smash the computer. Restart it. A normal computer forgets everything; with Never Go Down the program keeps counting.">
+<meta property="og:description" content="Smash the computer. Restart it. A normal computer forgets everything; with Never Go Down a PASSIVE copy takes over and the program keeps counting.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://be-thomas.github.io/never-go-down/">
 <meta property="og:image" content="https://raw.githubusercontent.com/be-thomas/never-go-down/main/docs/game.png">
@@ -16,7 +16,7 @@
 :root{
   --sky:#dff1ff;--sky2:#fff6d9;--ink:#24304a;--muted:#5d6b86;--card:#ffffff;
   --good:#2bb673;--goodbg:#e3f8ec;--bad:#ef5a5a;--badbg:#ffe6e6;--wait:#f5a623;--waitbg:#fff1d6;
-  --helper:#4a90e2;--helperbg:#e6f0ff;--btn:#ffd43b;--btnink:#3a2c00;
+  --passive:#4a90e2;--passivebg:#e6f0ff;--btn:#ffd43b;--btnink:#3a2c00;
   --radius:24px;--shadow:0 6px 0 rgba(36,48,74,.12),0 10px 24px rgba(36,48,74,.10);
 }
 *{box-sizing:border-box}
@@ -34,9 +34,9 @@ h1{font-size:clamp(34px,6vw,56px);margin:4px 0 2px;letter-spacing:-.01em}
 .how{display:inline-flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px}
 .how span{background:#fff;border-radius:999px;padding:8px 16px;box-shadow:var(--shadow);font-weight:700}
 
-.lanes{display:grid;grid-template-columns:1fr 1.6fr;gap:18px;align-items:start}
-@media (max-width:820px){.lanes{grid-template-columns:1fr}}
-.lane{background:rgba(255,255,255,.55);border-radius:calc(var(--radius) + 8px);padding:16px;border:3px solid #fff}
+.lanes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);gap:18px;align-items:start}
+@media (max-width:820px){.lanes{grid-template-columns:minmax(0,1fr)}}
+.lane{min-width:0;background:rgba(255,255,255,.55);border-radius:calc(var(--radius) + 8px);padding:16px;border:3px solid #fff}
 .lane h2{margin:0 0 4px;font-size:26px;text-align:center}
 .lane .sub{margin:0 0 12px;text-align:center;color:var(--muted);font-size:16px}
 
@@ -53,18 +53,28 @@ h1{font-size:clamp(34px,6vw,56px);margin:4px 0 2px;letter-spacing:-.01em}
 .bubble.bad{background:var(--badbg)}
 .bubble.wait{background:var(--waitbg)}
 
-.servers{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.servers{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;padding:4px 4px 12px;scroll-snap-type:x proximity}
+#classic .servers{justify-content:center}
+.server{flex:0 0 146px;scroll-snap-align:end;padding-left:10px!important;padding-right:10px!important}
+#classic .server{flex-basis:200px}
 .server{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 12px 12px;text-align:center;position:relative;border:4px solid transparent;transition:border-color .2s,background .2s}
 .server .name{font-weight:800;font-size:20px}
 .server .face{font-size:56px;line-height:1.15;margin:6px 0 2px;height:66px}
 .server .status{display:inline-block;border-radius:999px;padding:4px 12px;font-size:15px;font-weight:800;margin-bottom:10px}
-.server.worker{border-color:var(--good)}
-.server.worker .status{background:var(--goodbg);color:#17804d}
-.server.helper{border-color:var(--helper)}
-.server.helper .status{background:var(--helperbg);color:#2463b0}
+.server.active{border-color:var(--good)}
+.server.active .status{background:var(--goodbg);color:#17804d}
+.server.passive{border-color:var(--passive)}
+.server.passive .status{background:var(--passivebg);color:#2463b0}
 .server.smashed{background:#f1f1f4}
 .server.smashed .status{background:var(--badbg);color:#c13030}
-.server.booting .status,.server.waiting .status{background:var(--waitbg);color:#9a6100}
+.server.fresh{border-color:var(--wait);border-style:dashed}
+.server.slide-in{animation:slidein .7s cubic-bezier(.2,.9,.25,1)}
+.server.leaving{animation:slideout .7s ease-in forwards;border-color:#c9cfdb}
+@keyframes slideout{to{transform:translateX(140%);opacity:0}}
+@keyframes slidein{from{transform:translateX(140%);opacity:0}to{transform:none;opacity:1}}
+.server.fresh .face{animation:pop .5s ease-out}
+@keyframes pop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
+.server.booting .status,.server.fresh .status{background:var(--waitbg);color:#9a6100}
 .server.booting .face{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .server.hit{animation:shake .45s}
@@ -75,7 +85,7 @@ h1{font-size:clamp(34px,6vw,56px);margin:4px 0 2px;letter-spacing:-.01em}
 
 .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 button{
-  font:inherit;font-size:18px;font-weight:800;border:0;border-radius:16px;padding:10px 12px;flex:1 1 120px;min-width:0;white-space:nowrap;cursor:pointer;
+  font:inherit;font-size:18px;font-weight:800;border:0;border-radius:16px;padding:10px 8px;flex:1 1 120px;min-width:0;white-space:nowrap;cursor:pointer;
   box-shadow:0 4px 0 rgba(0,0,0,.18);transition:transform .05s,box-shadow .05s;touch-action:manipulation;
 }
 button:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.18)}
@@ -94,41 +104,41 @@ button:disabled{background:#e3e6ec;color:#9aa3b5;box-shadow:none;cursor:not-allo
 .devs p{margin:6px 0}
 .devs .cta{display:inline-block;margin-top:8px;background:#24304a;color:#fff;text-decoration:none;font-weight:800;border-radius:14px;padding:10px 18px}
 footer{text-align:center;color:var(--muted);font-size:14px;margin-top:18px}
-@media (prefers-reduced-motion:reduce){.server.hit,.server.hit .hammer,.server.booting .face,.bump{animation:none}}
+@media (prefers-reduced-motion:reduce){.server.hit,.server.hit .hammer,.server.booting .face,.server.fresh .face,.server.slide-in,.server.leaving,.bump{animation:none}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>Break the Server 🔨</h1>
-    <p class="tagline">A little robot is baking cookies 🍪 on a computer. Can you make it forget how many it baked?</p>
-    <div class="how"><span>1. Press 🔨 Smash</span><span>2. Press 🔄 Restart</span><span>3. Who forgot the count?</span></div>
+    <p class="tagline">A program is counting 1, 2, 3… on a computer. Can you make it forget where it was?</p>
+    <div class="how"><span>1. Press 🔨 Smash or 🔄 Restart</span><span>2. Does the count survive?</span></div>
   </header>
 
   <main class="lanes">
     <section class="lane" id="classic" aria-label="Normal computer">
       <h2>😟 Normal computer</h2>
-      <p class="sub">One computer. No helpers.</p>
-      <div class="counter" aria-live="polite"><div class="label">🍪 Cookies baked</div><div class="num">0</div></div>
+      <p class="sub">One computer, one copy of the program.</p>
+      <div class="counter" aria-live="polite"><div class="label">🔢 Count</div><div class="num">0</div></div>
       <div class="bubble" aria-live="polite"></div>
       <div class="servers"></div>
-      <div class="score"><span class="lost">Cookies forgotten: <b>0</b></span></div>
+      <div class="score"><span class="lost">Numbers forgotten: <b>0</b></span></div>
     </section>
 
     <section class="lane" id="ngd" aria-label="With Never Go Down">
       <h2>😎 With Never Go Down</h2>
-      <p class="sub">Three computers. Helpers keep a photo of the robot's memory 📸</p>
-      <div class="counter" aria-live="polite"><div class="label">🍪 Cookies baked</div><div class="num">0</div></div>
+      <p class="sub">One <b>ACTIVE</b> copy runs the program. Two <b>PASSIVE</b> copies sleep with an up-to-date copy of its memory. Break one and a new one slides in.</p>
+      <div class="counter" aria-live="polite"><div class="label">🔢 Count</div><div class="num">0</div></div>
       <div class="bubble" aria-live="polite"></div>
       <div class="servers"></div>
-      <div class="score"><span class="lost">Cookies forgotten: <b>0</b></span></div>
+      <div class="score"><span class="lost">Numbers forgotten: <b>0</b></span></div>
     </section>
   </main>
 
   <section class="devs">
     <h3>👩‍💻 For developers</h3>
-    <p>The right side is what <b>Never Go Down</b> does for any Linux process, with no code changes. The program runs on one server while standbys keep a fresh memory snapshot (CRIU). Output leaves only after a standby has the snapshot. If the server dies, a standby takes over from that snapshot. Nothing is lost and nothing is sent twice, and TCP connections survive.</p>
-    <p>Like any replica set, it needs at least one live copy: smash all three and the memory is gone.</p>
+    <p>The right side is what <b>Never Go Down</b> does for any Linux process, with no code changes. The ACTIVE copy runs your program on one server. PASSIVE copies on other servers keep a fresh memory snapshot (CRIU), frozen at 0 CPU. Output leaves only after a PASSIVE copy has the snapshot. If the ACTIVE server dies, a PASSIVE copy becomes ACTIVE from that snapshot, and a new PASSIVE copy is placed on another node to restore redundancy. Nothing is lost and nothing is sent twice, and TCP connections survive.</p>
+    <p>Like any replica set, it needs at least one live copy: smash all three before one can take over and the memory is gone.</p>
     <a class="cta" href="https://github.com/be-thomas/never-go-down" target="_blank" rel="noopener">★ See it on GitHub</a>
   </section>
   <footer>A simplified, slowed-down picture of <a href="https://github.com/be-thomas/never-go-down">Never Go Down</a> (AGPL-3.0).</footer>
@@ -137,42 +147,72 @@ footer{text-align:center;color:var(--muted);font-size:14px;margin-top:18px}
 <script>
 'use strict';
 // Timings (ms). Slow enough to watch.
-const BAKE_MS = 800;      // one cookie
-const BOOT_MS = 1600;     // a restarted computer wakes up
-const TAKEOVER_MS = 1400; // a helper takes over after the worker is smashed
+const STEP_MS = 800;      // the program counts one number
+const BOOT_MS = 1600;     // a restarted computer comes back
+const TAKEOVER_MS = 1400; // a PASSIVE copy becomes ACTIVE after the ACTIVE one is smashed
+const PROVISION_MS = 1200; // a new computer sets itself up
+const SLIDE_MS = 700;     // a new computer slides in from the right (a retired one slides out)
+const RETIRE_MS = 1500;   // with more than KEEP copies working, an extra PASSIVE one retires after this
+// Never Go Down keeps three copies: when a smash leaves two working computers, a new one joins at
+// once (the smashed one stays where it is, and can still be restarted). When more than three work
+// (a smashed one was restarted), an extra PASSIVE copy retires: it slides out and goes away.
+const KEEP = 3;
+const NEW_NAMES = ['Dan', 'Eve', 'Finn', 'Gia', 'Hugo', 'Ivy', 'Jay', 'Kai', 'Lea', 'Max', 'Nia', 'Oli', 'Pip', 'Quinn', 'Rae', 'Sam', 'Tia', 'Uma', 'Vic', 'Wes', 'Xia', 'Yan', 'Zoe'];
+let newNames = 0;
+const nextName = () => NEW_NAMES[newNames % NEW_NAMES.length] + (newNames++ >= NEW_NAMES.length ? ` ${Math.floor((newNames - 1) / NEW_NAMES.length) + 1}` : '');
 
-// A lane: computers, a cookie count, and who does what.
-//   computer.state: 'on' | 'smashed' | 'booting'
-//   computer.role:  'worker' (runs the robot) | 'helper' (keeps the photo) | null
-function makeLane(id, names, withHelpers) {
+// A lane: computers, the program's count, and which copy is which.
+//   computer.state: 'on' | 'smashed' | 'booting' ('booting' with isNew: a new computer setting up)
+//                   | 'leaving' (retired: slides out, then is removed)
+//   computer.role:  'active' (runs the program) | 'passive' (sleeps with an up-to-date copy of its memory) | null
+function makeLane(id, names, withPassives) {
   return {
-    id, withHelpers, count: 0, lost: 0, nextBake: 0, takeoverAt: 0,
-    msg: { text: withHelpers ? 'Ana is baking. Ben and Cleo keep a photo of every cookie. 📸' : 'The robot is baking cookies. 🍪', kind: '' },
-    computers: names.map((name, i) => ({ name, state: 'on', role: i === 0 ? 'worker' : (withHelpers ? 'helper' : null), readyAt: 0, hitAt: 0 })),
+    id, withPassives, count: 0, lost: 0, nextStep: 0, takeoverAt: 0,
+    msg: {
+      text: withPassives ? 'Ana is ACTIVE and counting. Ben and Cleo are PASSIVE: each keeps an up-to-date copy of its memory. 🧊' : 'The program is counting. 🔢',
+      kind: '',
+    },
+    computers: names.map((name, i) => ({ name, state: 'on', role: i === 0 ? 'active' : (withPassives ? 'passive' : null), readyAt: 0, hitAt: 0, isNew: false })),
   };
 }
 const lanes = [makeLane('classic', ['Computer'], false), makeLane('ngd', ['Ana', 'Ben', 'Cleo'], true)];
 
-const worker = (L) => L.computers.find((c) => c.state === 'on' && c.role === 'worker');
-const helpers = (L) => L.computers.filter((c) => c.state === 'on' && c.role === 'helper');
+const active = (L) => L.computers.find((c) => c.state === 'on' && c.role === 'active');
+const passives = (L) => L.computers.filter((c) => c.state === 'on' && c.role === 'passive');
+/** Computers that run or are coming up (not smashed, not leaving). */
+const working = (L) => L.computers.filter((c) => c.state === 'on' || c.state === 'booting');
 const say = (L, text, kind = '') => { L.msg = { text, kind }; };
+const TIP = 'Tip: keep one PASSIVE copy alive!';
+
+/** Never Go Down: while fewer than KEEP computers work, a new one joins (it slides in on the right). */
+function provision(L, now) {
+  const added = [];
+  while (L.withPassives && working(L).length < KEEP) {
+    const c = { name: nextName(), state: 'booting', role: null, isNew: true, readyAt: now + PROVISION_MS, hitAt: 0 };
+    L.computers.push(c);
+    added.push(c.name);
+  }
+  return added.length ? ` 🆕 ${added.join(' and ')} is joining to keep ${KEEP} copies.` : '';
+}
 
 function smash(L, c, now) {
-  if (c.state === 'smashed') return;
-  const wasWorker = c.state === 'on' && c.role === 'worker';
+  if (c.state === 'smashed' || c.state === 'leaving') return;
+  const wasActive = c.state === 'on' && c.role === 'active';
   c.state = 'smashed';
   c.role = null;
   c.hitAt = now;
-  if (!wasWorker) {
-    if (L.withHelpers && worker(L)) say(L, `💥 ${c.name} is smashed! ${worker(L).name} keeps baking, and nothing is lost.`, 'good');
-    else say(L, `💥 ${c.name} is smashed!`, 'bad');
+  const joining = provision(L, now);
+  if (!wasActive) {
+    const a = active(L);
+    if (L.withPassives && a) say(L, `💥 ${c.name} is smashed! ${a.name} (ACTIVE) keeps counting, and nothing is lost.${joining}`, 'good');
+    else say(L, `💥 ${c.name} is smashed!${joining}`, 'bad');
     return;
   }
-  if (helpers(L).length) {
+  if (passives(L).length) {
     L.takeoverAt = now + TAKEOVER_MS;
-    say(L, `💥 ${c.name} is smashed! ⏸️ The cookie count is safe in the photo… a helper is taking over.`, 'wait');
+    say(L, `💥 ${c.name} (ACTIVE) is smashed! ⏸️ The count is safe in the PASSIVE copies… one is taking over.${joining}`, 'wait');
   } else {
-    forget(L, L.withHelpers ? `💥 Every copy is smashed, so the robot's memory is gone. Tip: keep one helper alive!` : `💥 Smashed! The robot forgot everything. ${L.count} cookies forgotten! 😢`);
+    forget(L, L.withPassives ? `💥 Every copy is smashed, so the program's memory is gone. ${TIP}` : `💥 Smashed! The program forgot everything. ${L.count} numbers forgotten! 😢`);
   }
 }
 
@@ -183,88 +223,137 @@ function forget(L, text) {
   say(L, text, 'bad');
 }
 
+// Restart works on a smashed computer and on a running one. A running program that restarts loses
+// what is in its memory, unless (Never Go Down) the ACTIVE copy first hands over to a PASSIVE one.
 function restart(L, c, now) {
-  if (c.state !== 'smashed') return;
+  if (c.state === 'booting' || c.state === 'leaving') return;
+  const wasSmashed = c.state === 'smashed';
+  const wasActive = c.state === 'on' && c.role === 'active';
+  const wasPassive = c.state === 'on' && c.role === 'passive';
   c.state = 'booting';
+  c.role = null;
   c.readyAt = now + BOOT_MS;
-  say(L, `🔄 ${c.name} is waking up…`, 'wait');
+  c.isNew = false;
+  if (wasSmashed) return say(L, `🔄 ${c.name} is restarting…`, 'wait');
+  if (wasPassive) {
+    const a = active(L);
+    return say(L, a ? `🔄 ${c.name} is restarting. ${a.name} (ACTIVE) keeps counting, and nothing is lost.` : `🔄 ${c.name} is restarting…`, a ? 'good' : 'wait');
+  }
+  if (!wasActive) return say(L, `🔄 ${c.name} is restarting…`, 'wait');
+  const p = passives(L)[0];
+  if (p) {
+    // Graceful handoff: the PASSIVE copy is up to date, so it carries on at once.
+    p.role = 'active';
+    L.takeoverAt = 0;
+    L.nextStep = now + STEP_MS;
+    say(L, `🔄 ${c.name} (ACTIVE) is restarting, so it handed over to ${p.name} first. ${p.name} is ACTIVE now, still at ${L.count}. Nothing forgotten.`, 'good');
+  } else if (L.withPassives) {
+    forget(L, `🔄 ${c.name} restarted with no PASSIVE copy to hand over to, so the memory is gone. ${TIP}`);
+  } else {
+    forget(L, `🔄 Restarted! The program forgot everything. ${L.count} numbers forgotten! 😢`);
+  }
 }
 
 function tick(now) {
   for (const L of lanes) {
-    // A helper takes over from the photo: same count, nothing lost.
-    if (L.takeoverAt && now >= L.takeoverAt && !worker(L)) {
-      const h = helpers(L)[0];
-      if (h) {
-        h.role = 'worker';
+    // A PASSIVE copy becomes ACTIVE from its copy of the memory: same count, nothing lost.
+    if (L.takeoverAt && now >= L.takeoverAt && !active(L)) {
+      const p = passives(L)[0];
+      if (p) {
+        p.role = 'active';
         L.takeoverAt = 0;
-        L.nextBake = now + BAKE_MS;
-        say(L, `🦸 ${h.name} took over from the photo! Still ${L.count} cookies. Nothing forgotten.`, 'good');
+        L.nextStep = now + STEP_MS;
+        say(L, `🦸 ${p.name} was PASSIVE and is ACTIVE now, from its copy! Still at ${L.count}. Nothing forgotten.`, 'good');
       } else {
-        forget(L, `💥 The helper was smashed too, so the memory is gone. Tip: keep one helper alive!`);
+        forget(L, `💥 The PASSIVE copies were smashed too, so the memory is gone. ${TIP}`);
       }
     }
-    // Computers that finished waking up.
+    // Scale down: more than KEEP copies running (all set up) -> the rightmost PASSIVE one retires.
+    L.computers = L.computers.filter((c) => c.state !== 'leaving' || now < c.leaveAt);
+    const running = L.computers.filter((c) => c.state === 'on');
+    if (L.withPassives && running.length > KEEP && active(L) && !L.takeoverAt) {
+      if (!L.retireAt) L.retireAt = now + RETIRE_MS;
+      else if (now >= L.retireAt) {
+        const p = passives(L).at(-1);
+        p.state = 'leaving';
+        p.role = null;
+        p.leaveAt = now + SLIDE_MS;
+        L.retireAt = 0;
+        say(L, `👋 ${running.length} copies are running, but ${KEEP} are enough, so ${p.name} is leaving. Nothing is lost.`, 'good');
+      }
+    } else {
+      L.retireAt = 0;
+    }
+    // Computers that finished restarting (or setting up).
     for (const c of L.computers) {
       if (c.state !== 'booting' || now < c.readyAt) continue;
-      if (worker(L)) {
+      const a = active(L);
+      if (a) {
         c.state = 'on';
-        c.role = 'helper';
-        say(L, `📸 ${c.name} is back and got a fresh photo from ${worker(L).name}. It is a helper now.`, 'good');
+        c.role = L.withPassives ? 'passive' : null;
+        say(L, `🧊 ${c.name} is ${c.isNew ? 'ready' : 'back'} with an up-to-date copy from ${a.name}. It is PASSIVE now.`, 'good');
+        c.isNew = false;
       } else if (!L.takeoverAt) {
-        // Nobody holds the robot's memory: start over.
+        // Nobody holds the program's memory: start over.
         c.state = 'on';
-        c.role = 'worker';
-        L.nextBake = now + BAKE_MS;
-        say(L, L.withHelpers ? `🔄 ${c.name} started the robot again from 0.` : `🔄 Back on, but the robot starts again from 0. 😢`, L.withHelpers ? 'wait' : 'bad');
+        c.role = 'active';
+        c.isNew = false;
+        L.nextStep = now + STEP_MS;
+        say(L, L.withPassives ? `🔄 ${c.name} is ACTIVE, but the program starts again from 0.` : `🔄 Back on, but the program starts again from 0. 😢`, L.withPassives ? 'wait' : 'bad');
       }
-      // else: a takeover is in progress; wake up once it is done (needs the worker's photo).
+      // else: a takeover is in progress; finish once it is done (it needs the ACTIVE copy's memory).
     }
-    // Bake.
-    if (worker(L)) {
-      if (!L.nextBake) L.nextBake = now + BAKE_MS;
-      if (now >= L.nextBake) {
+    // Count.
+    if (active(L)) {
+      if (!L.nextStep) L.nextStep = now + STEP_MS;
+      if (now >= L.nextStep) {
         L.count++;
-        L.nextBake = now + BAKE_MS;
+        L.nextStep = now + STEP_MS;
         L.bumped = true;
       }
     } else {
-      L.nextBake = 0;
+      L.nextStep = 0;
     }
   }
 }
 
-// ── view: built once, then only updated (buttons are never recreated) ──
+// ── view: each card is built once, then only updated (buttons are never recreated) ──
 const view = new Map();
 for (const L of lanes) {
   const root = document.getElementById(L.id);
-  const v = { counter: root.querySelector('.counter'), num: root.querySelector('.num'), bubble: root.querySelector('.bubble'), lost: root.querySelector('.lost b'), cards: [] };
-  const box = root.querySelector('.servers');
-  L.computers.forEach((c, i) => {
-    const card = document.createElement('div');
-    card.className = 'server';
-    card.innerHTML = '<div class="hammer" aria-hidden="true">🔨</div><div class="name"></div><div class="face" aria-hidden="true"></div><div class="status"></div>'
-      + '<div class="btns"><button type="button" class="smash">🔨 Smash</button><button type="button" class="restart">🔄 Restart</button></div>';
-    card.querySelector('.name').textContent = c.name === 'Computer' ? '🖥️ Computer' : `🖥️ ${c.name}`;
-    const smashBtn = card.querySelector('.smash');
-    const restartBtn = card.querySelector('.restart');
-    smashBtn.setAttribute('aria-label', `Smash ${c.name}`);
-    restartBtn.setAttribute('aria-label', `Restart ${c.name}`);
-    smashBtn.addEventListener('click', () => { smash(L, c, performance.now()); render(); });
-    restartBtn.addEventListener('click', () => { restart(L, c, performance.now()); render(); });
-    box.appendChild(card);
-    v.cards[i] = { card, face: card.querySelector('.face'), status: card.querySelector('.status'), smashBtn, restartBtn, lastHit: 0 };
-  });
-  view.set(L.id, v);
+  view.set(L.id, { counter: root.querySelector('.counter'), num: root.querySelector('.num'), bubble: root.querySelector('.bubble'), lost: root.querySelector('.lost b'), box: root.querySelector('.servers'), cards: new Map() });
+}
+
+function cardFor(L, c, now) {
+  const v = view.get(L.id);
+  let e = v.cards.get(c);
+  if (e) return e;
+  const card = document.createElement('div');
+  card.className = 'server';
+  card.innerHTML = '<div class="hammer" aria-hidden="true">🔨</div><div class="name"></div><div class="face" aria-hidden="true"></div><div class="status"></div>'
+    + '<div class="btns"><button type="button" class="smash">🔨 Smash</button><button type="button" class="restart">🔄 Restart</button></div>';
+  const smashBtn = card.querySelector('.smash');
+  const restartBtn = card.querySelector('.restart');
+  smashBtn.addEventListener('click', () => { smash(L, c, performance.now()); render(); });
+  restartBtn.addEventListener('click', () => { restart(L, c, performance.now()); render(); });
+  v.box.appendChild(card);
+  e = { card, name: card.querySelector('.name'), face: card.querySelector('.face'), status: card.querySelector('.status'), smashBtn, restartBtn, lastHit: 0, bornAt: c.isNew ? now : -Infinity };
+  e.name.textContent = `🖥️ ${c.name}`;
+  smashBtn.setAttribute('aria-label', `Smash ${c.name}`);
+  restartBtn.setAttribute('aria-label', `Restart ${c.name}`);
+  v.cards.set(c, e);
+  // Bring the newcomer into view (the row scrolls sideways once smashed computers pile up).
+  if (c.isNew) v.box.scrollTo({ left: v.box.scrollWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  return e;
 }
 
 function render() {
   const now = performance.now();
   for (const L of lanes) {
     const v = view.get(L.id);
-    const w = worker(L);
+    const a = active(L);
     v.num.textContent = String(L.count);
-    v.counter.className = 'counter' + (!w && L.takeoverAt ? ' paused' : '') + (!w && !L.takeoverAt ? ' gone' : '');
+    v.counter.className = 'counter' + (!a && L.takeoverAt ? ' paused' : '') + (!a && !L.takeoverAt ? ' gone' : '');
     if (L.bumped) {
       L.bumped = false;
       v.num.classList.remove('bump');
@@ -275,25 +364,33 @@ function render() {
     v.bubble.className = 'bubble' + (L.msg.kind ? ' ' + L.msg.kind : '');
     v.lost.textContent = String(L.lost);
     v.lost.parentElement.classList.toggle('zero', L.lost === 0);
-    L.computers.forEach((c, i) => {
-      const e = v.cards[i];
+    for (const [c, e] of v.cards) {
+      if (!L.computers.includes(c)) {
+        e.card.remove();
+        v.cards.delete(c);
+      }
+    }
+    L.computers.forEach((c) => {
+      const e = cardFor(L, c, now);
       let cls = 'server', face, status;
       if (c.state === 'smashed') { cls += ' smashed'; face = '💥'; status = 'Smashed'; }
-      else if (c.state === 'booting') { cls += ' booting'; face = '🔄'; status = 'Waking up…'; }
-      else if (c.role === 'worker') { cls += ' worker'; face = '🤖🍪'; status = 'Baking!'; }
-      else if (c.role === 'helper') { cls += ' helper'; face = '📸'; status = 'Has the photo'; }
-      else { cls += ' waiting'; face = '😴'; status = 'Idle'; }
+      else if (c.state === 'booting' && c.isNew) { cls += ' fresh'; face = '🆕'; status = 'New! Setting up…'; }
+      else if (c.state === 'booting') { cls += ' booting'; face = '🔄'; status = 'Restarting…'; }
+      else if (c.role === 'active' || !L.withPassives) { cls += ' active'; face = '⚡'; status = L.withPassives ? 'ACTIVE' : 'Counting'; }
+      else if (c.state === 'leaving') { cls += ' leaving'; face = '👋'; status = 'Leaving'; }
+      else { cls += ' passive'; face = '🧊'; status = 'PASSIVE'; }
       if (c.hitAt && c.hitAt !== e.lastHit) {
         e.lastHit = c.hitAt;
         e.card.classList.remove('hit');
         void e.card.offsetWidth;
       }
       if (c.hitAt && now - c.hitAt < 450) cls += ' hit';
+      if (now - e.bornAt < SLIDE_MS) cls += ' slide-in';
       e.card.className = cls;
       e.face.textContent = face;
       e.status.textContent = status;
-      e.smashBtn.disabled = c.state === 'smashed';
-      e.restartBtn.disabled = c.state !== 'smashed';
+      e.smashBtn.disabled = c.state === 'smashed' || c.state === 'leaving';
+      e.restartBtn.disabled = c.state === 'booting' || c.state === 'leaving';
     });
   }
 }

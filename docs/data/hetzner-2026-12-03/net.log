@@ -1,0 +1,12 @@
+RTT rtt min/avg/max/mdev = 0.369/0.609/2.886/0.526 ms
+XFER mb=8 ms=936
+XFER mb=100 ms=807
+XFER mb=500 ms=2080
+HANDSHAKE ms=569
+HANDSHAKE ms=347
+HANDSHAKE ms=444
+XFER mb=8 ms=433
+XFER mb=8 ms=444
+XFER mb=100 ms=753
+XFER mb=500 ms=1953
+XFER mb=500 ms=2014

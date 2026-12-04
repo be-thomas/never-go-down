@@ -1,0 +1,10 @@
+== intel
+SPEED sha native=283345.92k baseline=240265.22k intersect=266846.72k
+SPEED aes native=2602975.23k baseline=2661351.42k intersect=2620145.66k
+SPEED cpy native=933 baseline=917 intersect=941
+SPEED nsha native=464179 baseline=503108 intersect=468730
+== amd
+SPEED sha native=1459952.64k baseline=436435.46k intersect=475893.25k
+SPEED aes native=10154541.06k baseline=4245110.78k intersect=4246552.58k
+SPEED cpy native=1171 baseline=1330 intersect=1165
+SPEED nsha native=1401744 baseline=1019389 intersect=1049712

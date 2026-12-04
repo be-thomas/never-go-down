@@ -1,0 +1,27 @@
+{
+  "name": "never-go-down",
+  "description": "Zero-code-change high availability for Linux processes: CRIU checkpoint/restore, live migration and TCP-preserving failover with zero lost or duplicated output.",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 'packages/*/test/**/*.test.ts' 'test/**/*.test.ts'",
+    "test:linux": "scripts/linux-itest.sh",
+    "test:e2e": "scripts/e2e.sh",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "demo": "node --disable-warning=ExperimentalWarning packages/cli-simulator/src/bin.ts demo",
+    "router": "node --disable-warning=ExperimentalWarning packages/router/src/bin.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.12",
+    "pg": "^8.23.1",
+    "typescript": "^5.8.3"
+  }
+}

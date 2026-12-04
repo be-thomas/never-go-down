@@ -1,0 +1,16 @@
+{
+  "name": "@ngd/router",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ngd/shared": "0.1.0",
+    "@ngd/gateway": "0.1.0",
+    "ws": "^8.18.0"
+  },
+  "bin": {
+    "ngd-router": "./src/bin.ts"
+  }
+}

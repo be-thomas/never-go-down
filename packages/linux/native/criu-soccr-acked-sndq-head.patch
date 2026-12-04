@@ -1,0 +1,52 @@
+--- a/soccr/soccr.c	2026-12-03 20:46:29
++++ b/soccr/soccr.c	2026-12-03 20:46:29
+@@ -343,17 +343,47 @@
+ 		goto err_sopt;
+ 
+ 	if (len) {
++		__u32 size = len + 1;
++
+ 		/*
+ 		 * Try to grab one byte more from the queue to
+ 		 * make sure there are len bytes for real
+ 		 */
+-		buf = malloc(len + 1);
++		buf = malloc(size);
+ 		if (!buf) {
+ 			loge("Unable to allocate memory\n");
+ 			goto err_buf;
+ 		}
+ 
+-		ret = recv(sk, buf, len + 1, MSG_PEEK | MSG_DONTWAIT);
++		ret = recv(sk, buf, size, MSG_PEEK | MSG_DONTWAIT);
++		/*
++		 * The kernel trims a partially acknowledged skb at the head of the
++		 * retransmit queue only when it holds more than one segment, so the
++		 * send queue can start with bytes below snd_una (typically after a
++		 * restore, when the peer ACKs into the middle of the restored data).
++		 * tcp_peek_sndq() returns the length of the whole queue and copies
++		 * what fits. The queue ends at write_seq, so its last len bytes are
++		 * exactly [snd_una, write_seq): peek it whole and keep that tail.
++		 */
++		if (queue_id == TCP_SEND_QUEUE && ret > (int)len) {
++			if (ret >= (int)size) {
++				char *big;
++
++				size = ret + 1;
++				big = realloc(buf, size);
++				if (!big) {
++					loge("Unable to allocate memory\n");
++					goto err_recv;
++				}
++				buf = big;
++				ret = recv(sk, buf, size, MSG_PEEK | MSG_DONTWAIT);
++			}
++			if (ret > (int)len && ret < (int)size) {
++				logd("\tsend queue holds %d acknowledged bytes at its head, skipping them\n", ret - (int)len);
++				memmove(buf, buf + (ret - len), len);
++				ret = len;
++			}
++		}
+ 		if (ret != len)
+ 			goto err_recv;
+ 	} else

@@ -1,0 +1,25 @@
+ROW kind=python mode=native intel->intel dumpMs=162 tgzBytes=983312 | default: RUNNING cap=default counter 29 -> 65 | cpucap=none: 
+ROW kind=python mode=native amd->amd dumpMs=118 tgzBytes=983216 | default: RUNNING cap=default counter 30 -> 69 | cpucap=none: 
+ROW kind=python mode=native intel->amd dumpMs=46 tgzBytes=983672 | default: RUNNING cap=default counter 27 -> 65 | cpucap=none: 
+ROW kind=python mode=native amd->intel dumpMs=24 tgzBytes=983133 | default: DIED cap=default counter 29 -> 29 | cpucap=none: DIED cap=none counter 29 -> 29
+    [  181.415178] traps: python3[7946] trap invalid opcode ip:73d0b7539eab sp:7fff498e8f18 error:0 in libcrypto.so.3[73d0b72b3000+334000]DIED cap=none counter 29 -> 29
+    [  181.415178] traps: python3[7946] trap invalid opcode ip:73d0b7539eab sp:7fff498e8f18 error:0 in libcrypto.so.3[73d0b72b3000+334000]
+    [  187.588057] traps: python3[7946] trap invalid opcode ip:73d0b7539eab sp:7fff498e8f18 error:0 in libcrypto.so.3[73d0b72b3000+334000]
+ROW kind=python mode=baseline intel->intel dumpMs=54 tgzBytes=983125 | default: RUNNING cap=default counter 28 -> 64 | cpucap=none: 
+ROW kind=python mode=baseline amd->amd dumpMs=43 tgzBytes=982559 | default: RUNNING cap=default counter 29 -> 67 | cpucap=none: 
+ROW kind=python mode=baseline intel->amd dumpMs=51 tgzBytes=983007 | default: RUNNING cap=default counter 27 -> 65 | cpucap=none: 
+ROW kind=python mode=baseline amd->intel dumpMs=22 tgzBytes=982828 | default: RUNNING cap=default counter 28 -> 64 | cpucap=none: 
+ROW kind=node mode=native intel->intel dumpMs=66 tgzBytes=2518421 | default: RUNNING cap=default counter 29 -> 69 | cpucap=none: 
+ROW kind=node mode=native amd->amd dumpMs=41 tgzBytes=2497980 | default: RUNNING cap=default counter 29 -> 69 | cpucap=none: 
+ROW kind=node mode=native intel->amd dumpMs=62 tgzBytes=2427780 | default: RUNNING cap=default counter 29 -> 69 | cpucap=none: 
+ROW kind=node mode=native amd->intel dumpMs=63 tgzBytes=2494733 | default: DIED cap=default counter 29 -> 29 | cpucap=none: DIED cap=none counter 29 -> 29
+    [  181.415178] traps: python3[7946] trap invalid opcode ip:73d0b7539eab sp:7fff498e8f18 error:0 in libcrypto.so.3[73d0b72b3000+334000]
+    [  187.588057] traps: python3[7946] trap invalid opcode ip:73d0b7539eab sp:7fff498e8f18 error:0 in libcrypto.so.3[73d0b72b3000+334000]
+    [  319.841714] traps: node[8819] trap invalid opcode ip:237412b sp:7ffff6269f58 error:0 in node[e3c000+24c0000]DIED cap=none counter 29 -> 29
+    [  187.588057] traps: python3[7946] trap invalid opcode ip:73d0b7539eab sp:7fff498e8f18 error:0 in libcrypto.so.3[73d0b72b3000+334000]
+    [  319.841714] traps: node[8819] trap invalid opcode ip:237412b sp:7ffff6269f58 error:0 in node[e3c000+24c0000]
+    [  326.144713] traps: node[8819] trap invalid opcode ip:237412b sp:7ffff6269f58 error:0 in node[e3c000+24c0000]
+ROW kind=node mode=baseline intel->intel dumpMs=72 tgzBytes=2497309 | default: RUNNING cap=default counter 29 -> 69 | cpucap=none: 
+ROW kind=node mode=baseline amd->amd dumpMs=54 tgzBytes=2503415 | default: RUNNING cap=default counter 29 -> 69 | cpucap=none: 
+ROW kind=node mode=baseline intel->amd dumpMs=50 tgzBytes=2432904 | default: RUNNING cap=default counter 29 -> 69 | cpucap=none: 
+ROW kind=node mode=baseline amd->intel dumpMs=46 tgzBytes=2491323 | default: RUNNING cap=default counter 29 -> 69 | cpucap=none: 

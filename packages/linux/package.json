@@ -1,0 +1,17 @@
+{
+  "name": "@ngd/linux",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ngd/shared": "0.1.0",
+    "@ngd/agent": "0.1.0",
+    "@ngd/gateway": "0.1.0",
+    "@ngd/router": "0.1.0"
+  },
+  "bin": {
+    "ngd-node": "./src/node-bin.ts"
+  }
+}

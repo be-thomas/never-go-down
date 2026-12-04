@@ -1,0 +1,16 @@
+#!/bin/sh
+# PID 1 of an ngd Firecracker microVM. The rootfs is attached read-only and identical on every
+# node; all writable state goes to a tmpfs overlay, i.e. into guest memory, which is exactly what
+# a VM snapshot captures. The workload command arrives base64-encoded as `ngd.cmd=` on the kernel
+# command line (see FirecrackerCheckpointDriver / bootArgs()).
+set -e
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null || true
+mount -t tmpfs -o size=75% tmpfs /mnt
+mkdir -p /mnt/upper /mnt/work /mnt/root
+mount -t overlay overlay -o lowerdir=/,upperdir=/mnt/upper,workdir=/mnt/work /mnt/root
+for d in proc sys dev; do mount --move /$d /mnt/root/$d; done
+cmd=$(tr ' ' '\n' < /mnt/root/proc/cmdline | sed -n 's/^ngd\.cmd=//p' | base64 -d)
+cd /mnt/root
+exec chroot /mnt/root /bin/sh -c "ip link set lo up 2>/dev/null; cd /root 2>/dev/null || cd /; $cmd; reboot -f"

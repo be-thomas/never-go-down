@@ -1,0 +1,12 @@
+cpu=Intel Xeon Processor (Skylake, IBRS, no TSX)
+vendor=GenuineIntel
+avx2 avx512f avx512bw avx512vl xsaves pku 
+kvm=no kernel=6.8.0-151-generic criu=Version: 4.3
+2
+Mem:            3819         431        2707           4         927        3388
+cpu=AMD EPYC-Genoa Processor
+vendor=AuthenticAMD
+avx2 avx512f avx512bw avx512vl avx512_vnni avx512_bf16 sha_ni vaes vpclmulqdq gfni xsaves pku 
+kvm=no kernel=6.8.0-151-generic criu=Version: 4.3
+2
+Mem:            3814         439        2688           4         932        3374

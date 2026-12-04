@@ -1,0 +1,11 @@
+{
+  "name": "@ngd/gateway",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ngd/shared": "0.1.0"
+  }
+}

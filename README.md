@@ -4,15 +4,21 @@
 
 ### Your program keeps going, even when its computer breaks.
 
+[![Play the game](https://img.shields.io/badge/%F0%9F%94%A8_play-Break_the_Server-ef5a5a)](https://be-thomas.github.io/never-go-down/)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Node.js 24+](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)](package.json)
 [![Linux](https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black)](#install-on-ubuntu-2204-or-2404)
 [![Chaos tested](https://img.shields.io/badge/chaos%20matrix-15%2F15%20on%20real%20VMs-success)](docs/CHAOS-MATRIX.md)
 [![CRIU](https://img.shields.io/badge/checkpoint-CRIU%204.x-informational)](https://criu.org)
 
-🔨 **[Play "Break the Server"](https://be-thomas.github.io/never-go-down/)**: smash servers with a hammer and try to make a bank ledger lose or duplicate a payment.
-
 [The story](#the-story-in-one-minute) · [Before and after](#before-and-after) · [Try it](#try-it) · [For engineers](#for-engineers) · [Install](#install-on-ubuntu-2204-or-2404) · [Limits](#known-limits) · [FAQ](#faq)
+
+<a href="https://be-thomas.github.io/never-go-down/"><img src="docs/game.png" width="760" alt="Break the Server: a normal computer that gets smashed forgets its count; with Never Go Down, a helper takes over and keeps counting"></a>
+
+### 🔨 [Play "Break the Server" in your browser →](https://be-thomas.github.io/never-go-down/)
+
+Smash a computer with a hammer. A normal one forgets everything; with `ngd` the program keeps counting.<br>
+30 seconds, nothing to install.
 
 </div>
 

@@ -53,15 +53,17 @@ class Sim {
   leaders = new Map<number, string>();
   acked: Array<{ index: number; data: unknown }> = [];
   ids: string[];
-  opts: { compactEvery: number };
+  opts: { compactEvery: number; joining: string[] };
 
-  constructor(n: number, seed: number, opts: { compactEvery?: number } = {}) {
+  /** `prepare` runs on each member's durable state before any node is built (seeding, tests). */
+  constructor(n: number, seed: number, opts: { compactEvery?: number; joining?: string[]; prepare?: (id: string, storage: MemoryRaftStorage, sm: ListMachine) => void; start?: boolean } = {}) {
     this.rand = rng(seed);
     this.ids = Array.from({ length: n }, (_, i) => `r${i + 1}`);
-    this.opts = { compactEvery: opts.compactEvery ?? 4096 };
+    this.opts = { compactEvery: opts.compactEvery ?? 4096, joining: opts.joining ?? [] };
     for (const id of this.ids) {
       const storage = new MemoryRaftStorage();
       const sm = new ListMachine();
+      opts.prepare?.(id, storage, sm);
       this.members.set(id, { id, storage, sm, node: this.mkNode(id, storage, sm), up: true });
     }
     for (const m of this.members.values()) m.node.start();
@@ -105,6 +107,7 @@ class Sim {
       electionMaxMs: 600,
       heartbeatMs: 50,
       compactEvery: this.opts.compactEvery,
+      joining: this.opts.joining.includes(id),
       random: this.rand,
       onChange: (s) => {
         if (s.role !== 'leader') return;
@@ -245,6 +248,51 @@ test('raft: never two leases at once, while leadership moves under partitions', 
   }
 });
 
+test('raft: a router that restarts does not vote at once, so a lease is never shared', async () => {
+  // a leads; c loses its link to a but still reaches b; b restarts and, before a's next heartbeat
+  // reaches it, c's election timer fires. Without stickiness across restarts b votes for c at once
+  // and c becomes leader while a still holds its lease (b acknowledged a just before restarting).
+  const sim = new Sim(3, 11);
+  await until(sim, 'leader', () => !!sim.leader());
+  const a = sim.leader()!;
+  const [b, c] = sim.ids.filter((id) => id !== a.id) as [string, string];
+  sim.cut.add([a.id, c].sort().join('|'));
+  sim.crash(b);
+  await sim.clock.advance(20);
+  sim.restart(b);
+  sim.members.get(c)!.node.campaign();
+  for (let t = 0; t < 1000; t += 5) {
+    await sim.clock.advance(5);
+    const holders = [...sim.members.values()].filter((m) => m.node.hasLeaderLease());
+    assert.ok(holders.length <= 1, `two lease holders at once: ${holders.map((h) => `${h.id}@${h.node.term}`).join(', ')}`);
+  }
+  sim.checkSafety();
+});
+
+test('raft: joining routers with empty logs wait for the router holding the state', async () => {
+  // Upgrade from one router: r1 holds pre-Raft state, seeded as the snapshot at (1, term 0); r2 and
+  // r3 start empty with `joining`. While r1 is down they must not elect each other (an empty leader
+  // would replace r1's state); once r1 is up it leads and catches them up.
+  const sim = new Sim(3, 12, {
+    joining: ['r2', 'r3'],
+    prepare: (id, storage, sm) => {
+      if (id !== 'r1') return;
+      sm.restore({ applied: [{ index: 1, data: 'pre-ha-state' }], idx: 1 }, 1);
+      storage.compact(1, 0);
+    },
+  });
+  sim.crash('r1');
+  await sim.clock.advance(5000);
+  assert.equal(sim.leader(), undefined, 'empty joining routers elected a leader without the state holder');
+  sim.restart('r1');
+  await until(sim, 'r1 leads', () => sim.leader()?.id === 'r1');
+  sim.propose('after-upgrade');
+  await until(sim, 'converged', () => [...sim.members.values()].every((m) => m.sm.applied.length === 2));
+  sim.checkSafety();
+  sim.checkConverged();
+  for (const id of ['r2', 'r3']) assert.equal(sim.members.get(id)!.sm.applied[0]!.data, 'pre-ha-state');
+});
+
 test('raft: a lagging router catches up through a snapshot after log compaction', async () => {
   const sim = new Sim(3, 5, { compactEvery: 10 });
   await until(sim, 'leader', () => !!sim.leader());
@@ -298,8 +346,17 @@ test('raft: randomized crashes, partitions and message loss never break safety',
     // Liveness: once everything heals, the cluster elects a leader and converges.
     sim.heal();
     await until(sim, `seed ${seed}: leader after heal`, () => !!sim.leader(), 30_000);
-    sim.propose(`${seed}-final`);
-    await until(sim, `seed ${seed}: final write`, () => sim.acked.some((a) => a.data === `${seed}-final`), 30_000);
+    // An unacknowledged write may be lost when leadership moves (that is allowed): propose again
+    // until one copy is acknowledged.
+    const finalAcked = () => sim.acked.some((a) => a.data === `${seed}-final`);
+    for (let tries = 0; !finalAcked(); tries++) {
+      assert.ok(tries < 15, `seed ${seed}: final write never acknowledged`);
+      await until(sim, `seed ${seed}: leader for the final write`, () => !!sim.leader(), 30_000);
+      sim.propose(`${seed}-final`);
+      for (let t = 0; t < 2000 && !finalAcked(); t += 50) await sim.clock.advance(50);
+    }
+    // Leadership may move right after that write (a lagging router's election): wait for a leader again.
+    await until(sim, `seed ${seed}: leader after final write`, () => !!sim.leader(), 30_000);
     const target = sim.leader()!.sm.applied.length;
     await until(sim, `seed ${seed}: converged`, () => [...sim.members.values()].every((m) => m.sm.applied.length === target), 30_000);
     sim.checkSafety();

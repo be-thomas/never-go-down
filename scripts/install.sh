@@ -18,7 +18,8 @@
 #
 # Router HA: run 3 (or 5) routers with the same --routers list and their own --router-id; they
 # elect a leader by majority vote and replicate their state. Give nodes every router in --router.
-# One router (no --routers) also works, without HA.
+# One router (no --routers) also works, without HA. Upgrading a single router to HA: re-run it with
+# --routers ... --adopt-db --force-config (its state becomes the cluster's), and install the new routers with --join.
 #
 # Idempotent: re-running upgrades the code and helpers and keeps existing /etc/ngd/*.env unless
 # --force-config. --no-systemd skips unit installation/start (containers, image builds, CI).
@@ -27,13 +28,13 @@
 set -eu
 
 ROLE=node SOURCE= NODE_ID= INDEX= ADDR= PEERS= ROUTER=http://127.0.0.1:7300 EGRESS=routed
-VIP_NEXTHOP= GATEWAYS= ROUTER_ID=router-1 ROUTERS= FLOATING_IP= TOKEN= NO_TOKEN=0 SNAPSHOTS=/var/lib/ngd/snapshots SYSTEMD=1 FORCE_CONFIG=0 SKIP_DEPS=0
+VIP_NEXTHOP= GATEWAYS= ROUTER_ID=router-1 ROUTERS= ROUTER_FLAGS= FLOATING_IP= TOKEN= NO_TOKEN=0 SNAPSHOTS=/var/lib/ngd/snapshots SYSTEMD=1 FORCE_CONFIG=0 SKIP_DEPS=0
 NODE_VERSION=${NGD_NODE_VERSION:-24.11.1}
 PREFIX=/opt/ngd
 
 die() { echo "ngd-install: error: $*" >&2; exit 1; }
 say() { echo "ngd-install: $*"; }
-usage() { sed -n '2,24p' "$0" 2>/dev/null || true; exit "${1:-0}"; }
+usage() { sed -n '2,27p' "$0" 2>/dev/null || true; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -49,6 +50,8 @@ while [ $# -gt 0 ]; do
     --gateways) GATEWAYS=$2; shift ;;
     --router-id) ROUTER_ID=$2; shift ;;
     --routers) ROUTERS=$2; shift ;;
+    --adopt-db) ROUTER_FLAGS="$ROUTER_FLAGS --adopt-db" ;;
+    --join) ROUTER_FLAGS="$ROUTER_FLAGS --join" ;;
     --floating-ip) FLOATING_IP=$2; shift ;;
     --cluster-token) TOKEN=$2; shift ;;
     --insecure-no-token) NO_TOKEN=1 ;;
@@ -171,7 +174,7 @@ NGD_CLUSTER_TOKEN=$TOKEN
 UV_USE_IO_URING=0"
 fi
 if [ "$ROLE" != node ]; then
-  write_env /etc/ngd/router.env "NGD_ROUTER_ARGS=\"--host=0.0.0.0 --port=7300 --db=/var/lib/ngd/router/router.db --snapshots=$SNAPSHOTS${GATEWAYS:+ --gateways=$GATEWAYS} --heartbeat-timeout=4000 --id=$ROUTER_ID${ROUTERS:+ --routers=$ROUTERS}\"
+  write_env /etc/ngd/router.env "NGD_ROUTER_ARGS=\"--host=0.0.0.0 --port=7300 --db=/var/lib/ngd/router/router.db --snapshots=$SNAPSHOTS${GATEWAYS:+ --gateways=$GATEWAYS} --heartbeat-timeout=4000 --id=$ROUTER_ID${ROUTERS:+ --routers=$ROUTERS}$ROUTER_FLAGS\"
 NGD_FLOATING_IP='$FLOATING_IP'
 NGD_CLUSTER_TOKEN=$TOKEN
 # HCLOUD_TOKEN=...   (for --floating-ip hetzner:...)"

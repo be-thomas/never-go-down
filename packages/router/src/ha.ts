@@ -12,7 +12,7 @@
 import type http from 'node:http';
 import { authorized, callJson, JsonRouter, RpcError, type Clock, type EventLog } from '@ngd/shared';
 import { NotLeaderError, RaftNode, type AppendReq, type RaftTransport, type SnapshotReq, type VoteReq } from './raft.ts';
-import { ReplicatedRouterStore, SqliteRaftStorage } from './replicated-store.ts';
+import { adoptPreHaState, hasPreHaState, ReplicatedRouterStore, SqliteRaftStorage } from './replicated-store.ts';
 import type { Router } from './router.ts';
 import type { RouterStateStore, RouterStore } from './store.ts';
 
@@ -79,6 +79,13 @@ export interface RouterHaOptions {
   electionMinMs?: number;
   electionMaxMs?: number;
   heartbeatMs?: number;
+  /**
+   * Upgrade from a single router: this router's database holds state written without Raft; make it
+   * the cluster's initial state. Every other router must start with `joining`.
+   */
+  adoptDb?: boolean;
+  /** This router starts empty next to routers that hold the state: wait to be caught up, never campaign while empty. */
+  joining?: boolean;
 }
 
 export class RouterHa {
@@ -88,6 +95,7 @@ export class RouterHa {
   router: Router | null = null;
   private o: RouterHaOptions;
   private starting: Promise<void> | null = null;
+  private retryMs: number;
   private log: ReturnType<EventLog['scope']>;
 
   constructor(o: RouterHaOptions) {
@@ -96,8 +104,20 @@ export class RouterHa {
     this.log = o.events.scope('router-ha');
     const others = new Map([...o.peers].filter(([id]) => id !== o.id));
     if (o.peers.size && !o.peers.has(o.id)) throw new Error(`--id ${o.id} is not in the router peer list (${[...o.peers.keys()].join(', ')})`);
+    if (others.size && hasPreHaState(o.local)) {
+      if (!o.adoptDb) {
+        throw new Error(
+          `router ${o.id}: this database holds state from a router that ran without --routers. Raft does not know it, and an ` +
+            'empty router elected leader would drop it. To upgrade: start this router with --adopt-db and every other ' +
+            'router with --join (they start empty and are caught up from this one).',
+        );
+      }
+      adoptPreHaState(o.local);
+      this.log.warn('router.adopted_db', { id: o.id, note: 'pre-HA state is now the Raft snapshot at index 1; start the other routers with --join' });
+    }
     this.store = new ReplicatedRouterStore(o.local);
     const electionMinMs = o.electionMinMs ?? 1500;
+    this.retryMs = electionMinMs;
     this.raft = new RaftNode({
       id: o.id,
       peers: [...others.keys()],
@@ -108,6 +128,7 @@ export class RouterHa {
       electionMinMs,
       electionMaxMs: o.electionMaxMs ?? electionMinMs * 2,
       heartbeatMs: o.heartbeatMs ?? Math.max(50, Math.floor(electionMinMs / 6)),
+      joining: !!o.joining,
       onChange: (s) => this.onChange(s),
       onError: (where, err) => this.log.error('raft.error', { where, error: (err as Error).message }),
     });
@@ -128,7 +149,7 @@ export class RouterHa {
   private onChange(s: { role: string; term: number; leaderId: string | null; ready: boolean }) {
     this.log.info('raft.role', { role: s.role, term: s.term, leaderId: s.leaderId, ready: s.ready });
     if (s.role === 'leader' && s.ready) {
-      if (!this.router && !this.starting) this.starting = this.lead(s.term).finally(() => (this.starting = null));
+      this.ensureRouter();
     } else if (this.router) {
       this.log.warn('router.leadership_lost', { term: s.term, leaderId: s.leaderId });
       this.router.stop();
@@ -137,20 +158,39 @@ export class RouterHa {
     }
   }
 
+  /**
+   * Start a Router if this router leads (and is ready) and none runs or is starting. Called on every
+   * role change and again whenever a start attempt ends: leadership may have been lost and regained
+   * while a Router was starting, and no further role change would come to start the new one.
+   */
+  private ensureRouter() {
+    if (this.router || this.starting || !this.raft.isLeader() || !this.raft.ready) return;
+    this.starting = this.lead(this.raft.term).finally(() => {
+      this.starting = null;
+      this.ensureRouter();
+    });
+  }
+
   private async lead(term: number) {
     this.store.resetLeaderState();
-    const r = this.o.makeRouter(this.store, (c) => gated(c, () => this.store.barrier()));
+    // The Router of this term writes and calls out only while this router leads this term.
+    const r = this.o.makeRouter(this.store.forTerm(term), (c) => gated(c, () => this.store.barrierFor(term)));
     this.router = r;
     this.log.info('router.leading', { term });
+    let failed = false;
     try {
       await r.start();
     } catch (err) {
+      failed = true;
       this.log.error('router.start_failed', { term, error: (err as Error).message });
     }
-    if (!this.raft.isLeader() || this.raft.term !== term) {
+    const stillLeading = this.raft.isLeader() && this.raft.term === term;
+    if (failed || !stillLeading) {
       r.stop();
       if (this.router === r) this.router = null;
     }
+    // A start that failed while this router still leads: retry (from ensureRouter) after a pause.
+    if (failed && stillLeading) await new Promise<void>((res) => this.o.clock.setTimeout(res, this.retryMs));
   }
 
   /** This router may answer API calls and grant node leases right now. */

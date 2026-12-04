@@ -28,24 +28,32 @@ import {
   type RouterClient,
   type TelemetryHeartbeat,
 } from '@ngd/shared';
+import { NotLeaderError } from './raft.ts';
 import type { Router } from './router.ts';
 
 /**
  * Router control API. Router is passed as a getter so a restarted instance can be swapped in.
  * `after` runs after every handler, before the answer is sent (router HA: wait until the state the
  * answer reflects is replicated to a majority of routers).
+ *
+ * A router that stops leading mid-request answers 503 NOT_LEADER (not 500): callers that list several
+ * routers move on to the next one on a 503.
  */
 export function routerRoutes(get: () => Router, opts: { after?: () => Promise<void> } = {}): JsonRouter {
   const r = new JsonRouter();
-  if (opts.after) {
-    const on = r.on.bind(r);
-    const after = opts.after;
-    r.on = (method, path, handler) => on(method, path, async (ctx) => {
-      const out = await handler(ctx);
-      await after();
-      return out;
+  const on = r.on.bind(r);
+  const after = opts.after;
+  r.on = (method, path, handler) =>
+    on(method, path, async (ctx) => {
+      try {
+        const out = await handler(ctx);
+        if (after) await after();
+        return out;
+      } catch (err) {
+        if (err instanceof NotLeaderError) throw new RpcError(503, 'NOT_LEADER', err.message);
+        throw err;
+      }
     });
-  }
   return r
     .on('POST', '/workloads', ({ body }) => get().deploy(body))
     .on('GET', '/workloads', () => get().snapshot().workloads)

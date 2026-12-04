@@ -6,13 +6,17 @@
 //   --id router-1 --routers router-1=http://10.0.0.5:7300,router-2=http://10.0.0.6:7300,router-3=http://10.0.0.7:7300
 //                 router HA: the routers elect a leader by majority vote (Raft) and replicate their
 //                 state; run an odd number (3 or 5). Without --routers this is a single router.
+//   --adopt-db    upgrade from a single router: this router's existing database becomes the cluster's
+//                 state (start every other router with --join)
+//   --join        this router starts empty next to routers holding the state: it waits to be caught
+//                 up and never campaigns while its log is empty
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { HttpGatewayClient } from '@ngd/gateway';
 import { EventLog, FileObjectStore, jsonLinesSink, parseArgs, realClock, type FloatingIpDriver, type GatewayClient } from '@ngd/shared';
 import { FabricFloatingIpDriver, HetznerFloatingIpDriver, type HetznerOptions } from './floating-ip.ts';
 import { FanoutGatewayClient } from './gateway-fanout.ts';
-import { parseRouterPeers, RouterHa } from './ha.ts';
+import { NotLeaderError, parseRouterPeers, RouterHa } from './ha.ts';
 import { attachEventStream, HttpAgentClient, routerRoutes } from './http.ts';
 import { Router } from './router.ts';
 import { RouterStore } from './store.ts';
@@ -59,6 +63,8 @@ const ha = new RouterHa({
   clock: realClock,
   events,
   electionMinMs: num('election-timeout'),
+  adoptDb: args['adopt-db'] === true || args['adopt-db'] === 'true',
+  joining: args.join === true || args.join === 'true',
   makeRouter: (store, gate) =>
     new Router({
       clock: realClock,
@@ -75,7 +81,11 @@ const ha = new RouterHa({
     }),
 });
 fanout?.setLiveness(() => ha.router?.liveNodeIds() ?? []);
-const api = routerRoutes(() => ha.router!, { after: () => ha.store.barrier() });
+const leaderRouter = () => {
+  if (!ha.router) throw new NotLeaderError(ha.raft.leaderId); // stopped leading after canServe() was checked
+  return ha.router;
+};
+const api = routerRoutes(leaderRouter, { after: () => ha.store.barrier() });
 const raftApi = ha.raftRoutes();
 const server = http.createServer((req, res) => {
   ha.handle(api, req, res, raftApi).catch((err) => {

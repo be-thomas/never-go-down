@@ -42,6 +42,12 @@ export interface RaftLogStorage {
   truncateFrom(index: number): void;
   /** Record a snapshot at (index, term) and delete every entry with index <= `index`. */
   compact(index: number, term: number): void;
+  /**
+   * Run `fn` so that its storage writes and the state machine's are durable together or not at all.
+   * Installing a snapshot needs it (state, then log): without it a crash in between leaves an applied
+   * index the log disagrees with. Storage that cannot do this may omit it.
+   */
+  atomic?<T>(fn: () => T): T;
 }
 
 /** The replicated state machine. `apply` must persist its effect and the applied index atomically. */
@@ -72,6 +78,11 @@ export interface RaftOptions {
   /** Compact the log once this many applied entries follow the last snapshot. */
   compactEvery?: number;
   random?: () => number;
+  /**
+   * Joining an existing cluster: while this node's log is empty it never starts an election (it
+   * still votes), so empty routers cannot elect each other ahead of the router holding the state.
+   */
+  joining?: boolean;
   /** Called after every role / leader change. `ready` is true once a leader has applied its own no-op. */
   onChange?: (s: { role: RaftRole; term: number; leaderId: string | null; ready: boolean }) => void;
   onError?: (where: string, err: unknown) => void;
@@ -130,6 +141,7 @@ export class RaftNode {
       maxBatch: 256,
       compactEvery: 4096,
       random: Math.random,
+      joining: false,
       ...opts,
     };
     const hs = opts.storage.hardState();
@@ -153,6 +165,11 @@ export class RaftNode {
 
   start(): void {
     this.stopped = false;
+    // Refuse votes for one minimum election timeout after (re)starting, as if a leader had just been
+    // heard. This node may have acknowledged a leader right before it went down: voting at once could
+    // elect a second leader while the first still holds its lease (lease safety needs stickiness to
+    // survive restarts).
+    this.lastLeaderContact = this.o.clock.now();
     this.resetElectionTimer();
     if (!this.o.peers.length) this.startElection(); // a single router is its own majority: no need to wait
   }
@@ -218,12 +235,18 @@ export class RaftNode {
 
   /** Start an election now (operator-triggered leadership transfer, tests). */
   campaign(): void {
-    if (!this.stopped && this.role !== 'leader') this.startElection();
+    if (!this.stopped && this.role !== 'leader' && this.mayCampaign()) this.startElection();
   }
 
   private onElectionTimeout() {
     if (this.stopped || this.role === 'leader') return;
+    if (!this.mayCampaign()) return this.resetElectionTimer();
     this.startElection();
+  }
+
+  /** A joining node with an empty log waits to be caught up instead of competing for leadership. */
+  private mayCampaign(): boolean {
+    return !this.o.joining || this.lastIndex() > 0;
   }
 
   private startElection() {
@@ -494,14 +517,15 @@ export class RaftNode {
     this.lastLeaderContact = this.o.clock.now();
     this.resetElectionTimer();
     if (req.lastIndex <= this.lastApplied) return { term: this.term };
-    this.o.stateMachine.restore(req.data, req.lastIndex);
-    if (this.termAt(req.lastIndex) === req.lastTerm) {
-      this.log = this.log.filter((e) => e.index > req.lastIndex);
-    } else {
-      this.o.storage.truncateFrom(this.snapIndex + 1);
-      this.log = [];
-    }
-    this.o.storage.compact(req.lastIndex, req.lastTerm);
+    const keepTail = this.termAt(req.lastIndex) === req.lastTerm;
+    const install = () => {
+      this.o.stateMachine.restore(req.data, req.lastIndex);
+      if (!keepTail) this.o.storage.truncateFrom(this.snapIndex + 1);
+      this.o.storage.compact(req.lastIndex, req.lastTerm);
+    };
+    if (this.o.storage.atomic) this.o.storage.atomic(install);
+    else install();
+    this.log = keepTail ? this.log.filter((e) => e.index > req.lastIndex) : [];
     this.snapIndex = req.lastIndex;
     this.snapTerm = req.lastTerm;
     this.lastApplied = req.lastIndex;

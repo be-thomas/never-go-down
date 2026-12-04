@@ -90,6 +90,17 @@ export class RouterStore implements RouterStateStore {
     return (this.db.prepare('SELECT json FROM epochs WHERE workload_id = ? ORDER BY epoch').all(workloadId) as Array<{ json: string }>).map((r) => JSON.parse(r.json));
   }
 
+  /** Any meta key starting with `prefix`? */
+  hasMeta(prefix: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM meta WHERE substr(k, 1, ?) = ? LIMIT 1').get(prefix.length, prefix);
+  }
+
+  /** Any router state (nodes, workloads, replicas, epochs, or meta outside the `raft.` keys)? */
+  hasState(): boolean {
+    for (const t of ['nodes', 'workloads', 'replicas', 'epochs']) if (this.db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get()) return true;
+    return !!this.db.prepare("SELECT 1 FROM meta WHERE substr(k, 1, 5) != 'raft.' LIMIT 1").get();
+  }
+
   /** Run `fn` atomically (nested calls join the outer transaction). */
   transaction<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn();

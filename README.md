@@ -234,6 +234,12 @@ router can share a host with a node (`--role all`). One router without `--router
 without router HA. With HA, give every router the same `HCLOUD_TOKEN` (floating IP) and make
 `--snapshots` storage that every router can read (it holds paused workloads).
 
+To upgrade a single router to three, re-run the installer on it with `--routers ...` plus
+`--adopt-db --force-config`. Its database then becomes the cluster's state. Install the two new
+routers with `--join`: they start empty and wait to be caught up from it, so they cannot elect each
+other and drop that state. A router that finds pre-HA state in its database refuses to start
+without `--adopt-db`.
+
 Then deploy any command, with two copies:
 
 ```sh

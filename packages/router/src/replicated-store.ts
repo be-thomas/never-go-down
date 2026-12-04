@@ -4,7 +4,7 @@
 // majority of routers: nothing may leave the router (a fence, a command to an agent, an API
 // answer) before that, so a deposed or cut-off leader can never act on state that could be lost.
 import type { ClusterNode, FencingEpoch, ReplicaRecord, WorkloadRecord } from '@ngd/shared';
-import type { RaftEntry, RaftLogStorage, RaftNode, RaftStateMachine } from './raft.ts';
+import { NotLeaderError, type RaftEntry, type RaftLogStorage, type RaftNode, type RaftStateMachine } from './raft.ts';
 import type { RouterStateDump, RouterStateStore, RouterStore } from './store.ts';
 
 type Op =
@@ -54,6 +54,37 @@ export class SqliteRaftStorage implements RaftLogStorage {
       this.s.setMeta('raft.snapTerm', String(term));
     });
   }
+  /** The Raft log and the router state share one SQLite file, so one transaction covers both. */
+  atomic<T>(fn: () => T): T {
+    return this.s.transaction(fn);
+  }
+  /** Any Raft state at all (term, vote, snapshot, applied index or log entries)? */
+  initialized(): boolean {
+    return this.s.hasMeta('raft.') || !!this.s.db.prepare('SELECT 1 FROM raft_log LIMIT 1').get();
+  }
+}
+
+/**
+ * Router state written by a router that ran without Raft (before router HA). That state is in no
+ * Raft log: a cluster that elected one of the other, empty routers would silently drop it here.
+ * True if there is router state but no Raft state.
+ */
+export function hasPreHaState(store: RouterStore): boolean {
+  return store.hasState() && !new SqliteRaftStorage(store).initialized();
+}
+
+/**
+ * Turn pre-HA router state into the Raft snapshot at index 1, term 0. Its log is then ahead of every
+ * empty router's (they vote for it), and no leader ever writes a term-0 entry, so the seed can never
+ * be mistaken for an entry some other leader wrote. The other routers must start with `joining`
+ * (they wait to be caught up rather than elect each other with empty logs).
+ */
+export function adoptPreHaState(store: RouterStore) {
+  store.transaction(() => {
+    store.setMeta('raft.snapIndex', '1');
+    store.setMeta('raft.snapTerm', '0');
+    store.setMeta('raft.applied', '1');
+  });
 }
 
 /** Fields that change on every heartbeat and are rebuilt by a new leader anyway (reconcile). */
@@ -87,6 +118,48 @@ export class ReplicatedRouterStore implements RouterStateStore, RaftStateMachine
   /** Resolves once every write made so far is committed on a majority and applied here. */
   barrier(): Promise<void> {
     return this.raft.barrier();
+  }
+
+  /** Still the leader of `term`? Otherwise a Router started in that term must not act any more. */
+  private checkTerm(term: number) {
+    if (!this.raft.isLeader() || this.raft.term !== term) throw new NotLeaderError(this.raft.leaderId);
+  }
+
+  /** `barrier()`, refused once this router is no longer the leader of `term`. */
+  barrierFor(term: number): Promise<void> {
+    try {
+      this.checkTerm(term);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return this.barrier();
+  }
+
+  /**
+   * The store as seen by the Router started for leadership term `term`: every write throws once this
+   * router is no longer the leader of that term. A Router's `stop()` does not abort an operation
+   * already running, and this router may be leader again (a later term, a new Router) by the time
+   * that operation writes: its stale view must not reach the new term's log.
+   */
+  forTerm(term: number): RouterStateStore {
+    const guard = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
+      this.checkTerm(term);
+      fn(...a);
+    };
+    return {
+      saveNode: guard((n: ClusterNode) => this.saveNode(n)),
+      saveWorkload: guard((w: WorkloadRecord) => this.saveWorkload(w)),
+      deleteWorkload: guard((id: string) => this.deleteWorkload(id)),
+      saveReplica: guard((r: ReplicaRecord) => this.saveReplica(r)),
+      deleteReplica: guard((wid: string, nid: string) => this.deleteReplica(wid, nid)),
+      appendEpoch: guard((e: FencingEpoch) => this.appendEpoch(e)),
+      setMeta: guard((k: string, v: string) => this.setMeta(k, v)),
+      getMeta: (k) => this.getMeta(k),
+      loadNodes: () => this.loadNodes(),
+      loadWorkloads: () => this.loadWorkloads(),
+      loadReplicas: () => this.loadReplicas(),
+      epochHistory: (wid) => this.epochHistory(wid),
+    };
   }
 
   // ── writes (leader) ──

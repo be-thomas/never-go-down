@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Break the Server · Never Go Down</title>
+<meta name="description" content="A browser game: smash servers with a hammer, freeze them into zombies, cut them off, crash the app, and try to make a payment ledger lose or duplicate a single payment. Built on the ideas of Never Go Down, zero-code-change high availability for Linux processes.">
+<meta property="og:title" content="Break the Server: can you make it lose one payment?">
+<meta property="og:description" content="Hammer, freeze, partition, crash. 90 seconds to corrupt the ledger. Classic restarts break in seconds. Can you break ngd?">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://be-thomas.github.io/never-go-down/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔨</text></svg>">
+<style>
+:root{
+  --bg:#f5f6f8;--panel:#ffffff;--ink:#14171c;--muted:#5b6471;--line:#dde2e8;
+  --ok:#1a8f4c;--okbg:#e5f5ec;--warn:#a86a10;--warnbg:#fcf1de;--bad:#d13d3d;--badbg:#fce9e9;
+  --accent:#3554d1;--accentbg:#e8ecff;--held:#e0a100;--frozen:#2f80c9;--off:#9aa3ae;--pay:#1a8f4c;--delta:#3554d1;
+  --shadow:0 1px 2px rgba(0,0,0,.06),0 2px 8px rgba(0,0,0,.05);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0d1015;--panel:#161b22;--ink:#e6e9ee;--muted:#9aa4b2;--line:#2a313b;
+  --ok:#41c27a;--okbg:#122a1d;--warn:#e3aa3d;--warnbg:#2c2314;--bad:#f26a6a;--badbg:#301818;
+  --accent:#8299ff;--accentbg:#1c2442;--held:#f0b429;--frozen:#5aa6ee;--off:#5b6470;--pay:#41c27a;--delta:#8299ff;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
+}}
+:root[data-theme="dark"]{
+  --bg:#0d1015;--panel:#161b22;--ink:#e6e9ee;--muted:#9aa4b2;--line:#2a313b;
+  --ok:#41c27a;--okbg:#122a1d;--warn:#e3aa3d;--warnbg:#2c2314;--bad:#f26a6a;--badbg:#301818;
+  --accent:#8299ff;--accentbg:#1c2442;--held:#f0b429;--frozen:#5aa6ee;--off:#5b6470;--pay:#41c27a;--delta:#8299ff;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{overflow-x:hidden}
+a{color:var(--accent)}
+.wrap{max-width:1180px;margin:0 auto;padding:16px}
+header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;margin-bottom:12px}
+h1{font-size:clamp(22px,4vw,32px);margin:0;letter-spacing:-.02em}
+h1 small{display:block;font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0;max-width:640px}
+.gh{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);text-decoration:none;font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;padding:7px 10px}
+.seg button.on{background:var(--accentbg);color:var(--accent);font-weight:700}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 10px;min-height:36px}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.timer{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;min-width:48px;text-align:center}
+.spacer{flex:1}
+.label{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px}
+@media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:var(--shadow);min-width:0}
+.panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+.hint{font-size:13px;color:var(--muted);margin:0 0 10px}
+.router{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-bottom:12px;padding:8px 10px;border:1px dashed var(--line);border-radius:10px}
+.router .info{margin:0}
+.nodes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (max-width:520px){.nodes{grid-template-columns:minmax(0,1fr)}}
+.node{position:relative;border:2px solid var(--line);border-radius:10px;padding:10px;transition:border-color .25s,background .25s,opacity .4s;min-width:0}
+.node.active{border-color:var(--ok)}
+.node.zombie{border-color:var(--bad);background:var(--badbg)}
+.node.off{opacity:.55}
+.node.restoring{animation:glow 0.7s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 0 0 transparent}to{box-shadow:0 0 0 5px var(--accentbg)}}
+.node.smash{animation:shake .5s}
+.node.smash::after{content:"🔨";position:absolute;top:-18px;right:6px;font-size:46px;transform-origin:80% 80%;animation:hammer .5s ease-in forwards;pointer-events:none}
+.node.cracked::before{content:"";position:absolute;inset:0;border-radius:8px;pointer-events:none;background:repeating-linear-gradient(115deg,transparent 0 22px,color-mix(in srgb,var(--bad) 35%,transparent) 22px 24px,transparent 24px 60px)}
+@keyframes hammer{0%{transform:rotate(-70deg) translateY(-10px);opacity:0}30%{opacity:1}70%{transform:rotate(18deg)}100%{transform:rotate(10deg);opacity:0}}
+@keyframes shake{0%,100%{transform:translate(0)}20%{transform:translate(-6px,2px)}40%{transform:translate(6px,-2px)}60%{transform:translate(-4px,1px)}80%{transform:translate(3px,0)}}
+.nh{display:flex;align-items:center;gap:8px;font-weight:700;min-width:0}
+.led{width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+.led.off{background:var(--off)}.led.frozen{background:var(--frozen)}.led.cut{background:var(--warn)}
+.vip{font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--okbg);color:var(--ok);visibility:hidden;white-space:nowrap}
+.vip.on{visibility:visible}
+.badge{margin-left:auto;font-size:11px;font-weight:800;letter-spacing:.04em;padding:2px 7px;border-radius:99px;background:var(--line);color:var(--muted);white-space:nowrap}
+.badge.ACTIVE{background:var(--okbg);color:var(--ok)}
+.badge.STANDBY{background:var(--accentbg);color:var(--accent)}
+.badge.SYNCING,.badge.PROMOTING,.badge.HANDOFF,.badge.RECEIVING{background:var(--warnbg);color:var(--warn)}
+.badge.ZOMBIE{background:var(--badbg);color:var(--bad)}
+.proc{display:flex;align-items:center;gap:8px;margin:8px 0 6px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);font:600 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:34px;min-width:0;position:relative;overflow:hidden}
+.proc.run{background:var(--okbg);border-color:var(--ok);color:var(--ok)}
+.proc.img{background:var(--accentbg);border-color:var(--accent);color:var(--accent)}
+.proc.busy{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}
+.proc.dead{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
+.proc.none{color:var(--muted);border-style:dashed}
+.proc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proc .prog{position:absolute;left:0;bottom:0;height:3px;background:currentColor;opacity:.6}
+.info{font-size:13px;color:var(--muted);min-height:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.queue{display:flex;gap:3px;height:14px;margin:6px 0 8px;overflow:hidden}
+.queue i{width:12px;height:12px;border-radius:3px;background:var(--held);flex:none}
+.queue i.drop{background:var(--bad)}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.acts button{font-size:13px;padding:6px 6px;min-height:34px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acts button.smash-btn{border-color:var(--bad);color:var(--bad);font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px 4px;text-align:center;min-width:0}
+.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--muted)}
+.stat.bad b{color:var(--bad)}.stat.good b{color:var(--ok)}
+.ledger{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;height:172px;overflow:hidden;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.row{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.dup{color:var(--bad);font-weight:700}.row.gap{color:var(--warn);font-weight:700}.row.reset{color:var(--bad)}
+.log{font-size:13px;margin:10px 0 0;padding:0;list-style:none;max-height:210px;overflow:hidden}
+.log li{padding:4px 0;border-top:1px solid var(--line)}
+.log li.good{color:var(--ok)}.log li.bad{color:var(--bad)}.log li.warn{color:var(--warn)}
+.ach{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ach span{font-size:12px;padding:3px 8px;border-radius:99px;border:1px dashed var(--line);color:var(--muted)}
+.ach span.got{border-style:solid;border-color:var(--ok);color:var(--ok);background:var(--okbg)}
+.verdict{font-weight:700;padding:8px 10px;border-radius:8px;margin-bottom:10px;background:var(--okbg);color:var(--ok)}
+.verdict.bad{background:var(--badbg);color:var(--bad)}
+.verdict.warn{background:var(--warnbg);color:var(--warn)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.explain{margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:860px){.explain{grid-template-columns:minmax(0,1fr)}}
+.explain h3{margin:0 0 6px;font-size:16px}
+.explain p{margin:0;color:var(--muted)}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:5}
+.fx{position:fixed;left:0;top:0;will-change:transform;display:flex;align-items:center;justify-content:center;font:700 11px/1 system-ui,sans-serif;white-space:nowrap}
+.fx.pay{width:18px;height:18px;border-radius:50%;background:var(--pay);color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--pay) 25%,transparent)}
+.fx.delta{width:10px;height:10px;border-radius:3px;background:var(--delta)}
+.fx.sync{padding:4px 7px;border-radius:6px;background:var(--delta);color:#fff}
+.fx.migrate{padding:6px 9px;border-radius:8px;background:var(--ok);color:#fff;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.fx.vipfly{padding:2px 7px;border-radius:6px;background:var(--ok);color:#fff}
+.fx.drop{width:14px;height:14px;border-radius:50%;background:var(--bad);color:#fff}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal.show{display:flex}
+.card{background:var(--panel);border-radius:14px;max-width:480px;width:100%;padding:20px;border:1px solid var(--line)}
+.card h2{margin:0 0 6px;font-size:24px}
+.card p{color:var(--muted)}
+.card .acts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card .acts a{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;padding:7px 10px;text-decoration:none;color:var(--ink);font-weight:600;min-height:36px;font-size:13px}
+footer{margin:20px 0 8px;color:var(--muted);font-size:13px;text-align:center}
+@media (prefers-reduced-motion:reduce){.node.smash,.node.smash::after,.node.restoring{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Break the Server 🔨<small>Smash servers with a hammer, freeze them into zombies, cut their cables, crash the app. You have 90 seconds to make the bank ledger lose or duplicate one payment.</small></h1>
+    <a class="gh" href="https://github.com/be-thomas/never-go-down" target="_blank" rel="noopener">★ Star ngd on GitHub</a>
+  </header>
+
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Protection">
+      <button id="mode-ngd" class="on">With ngd</button>
+      <button id="mode-classic">Classic restart</button>
+    </div>
+    <span class="label">Copies</span>
+    <div class="seg" role="group" aria-label="Copies of the worker">
+      <button data-n="1">1</button><button data-n="2" class="on">2</button><button data-n="3">3</button>
+    </div>
+    <div class="seg" role="group" aria-label="Speed">
+      <button data-speed="0.35">Slow-mo</button><button data-speed="1" class="on">Normal</button>
+    </div>
+    <span class="spacer"></span>
+    <span class="timer" id="timer">90s</span>
+    <button class="primary" id="start">Start 90 s challenge</button>
+  </div>
+
+  <div class="grid">
+    <section class="panel" id="cluster">
+      <h2>Cluster</h2>
+      <p class="hint">A worker process sends numbered payments to the bank over <b>one TCP connection</b>. Try 🔨 on the <b>ACTIVE</b> node. Then try ❄️ Freeze on it, wait for the failover, and thaw it.</p>
+      <div class="router">
+        <span class="led" id="router-led"></span><b>Router</b>
+        <span class="info" id="router-info"></span>
+        <span class="spacer"></span>
+        <button id="router-btn">💀 Kill router</button>
+      </div>
+      <div class="nodes" id="nodes"></div>
+      <div class="legend">
+        <span><i style="background:var(--pay)"></i>payment leaving</span>
+        <span><i style="background:var(--delta);border-radius:2px"></i>checkpoint delta</span>
+        <span><i style="background:var(--held);border-radius:2px"></i>held until a standby has it</span>
+        <span><i style="background:var(--bad)"></i>dropped at the gateway</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Bank ledger (the outside world)</h2>
+      <div class="verdict" id="verdict" role="status">Ledger is perfect: every payment exactly once, in order.</div>
+      <div class="stats">
+        <div class="stat good" id="s-delivered"><b>0</b><span>payments</span></div>
+        <div class="stat" id="s-dups"><b>0</b><span>duplicates</span></div>
+        <div class="stat" id="s-gaps"><b>0</b><span>lost</span></div>
+        <div class="stat" id="s-resets"><b>0</b><span>conn. resets</span></div>
+        <div class="stat" id="s-failovers"><b>0</b><span>moves</span></div>
+        <div class="stat" id="s-chaos"><b>0</b><span>chaos used</span></div>
+      </div>
+      <div class="ledger" id="ledger"></div>
+      <ul class="log" id="log" aria-live="polite"></ul>
+      <div class="ach" id="ach"></div>
+    </section>
+  </div>
+
+  <section class="explain">
+    <div class="panel"><h3>1 · Output is held</h3><p>Every payment waits (yellow) until a standby holds a checkpoint of the memory that produced it (blue squares fly to it). The world never sees anything a standby can't reproduce.</p></div>
+    <div class="panel"><h3>2 · Failover is fenced</h3><p>When a node goes quiet, the router writes a new epoch, tells every gateway which node may speak and moves the floating IP. A frozen zombie that wakes up is dropped at its own gateway (red).</p></div>
+    <div class="panel"><h3>3 · Same connection</h3><p>The standby restores the process with its TCP socket intact (CRIU) and retransmits what was never acknowledged. One connection, no replay, no duplicate payment. Zero code changes.</p></div>
+  </section>
+
+  <footer>A simplified simulation of <a href="https://github.com/be-thomas/never-go-down">Never Go Down</a> (AGPL-3.0), slowed down so you can watch. The real thing runs your unmodified Linux process.</footer>
+</div>
+
+<div id="fx" aria-hidden="true"></div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+  <div class="card">
+    <h2 id="m-title"></h2>
+    <p id="m-body"></p>
+    <div class="acts">
+      <a id="m-share" target="_blank" rel="noopener">Share on X</a>
+      <a id="m-li" target="_blank" rel="noopener">Share on LinkedIn</a>
+      <button id="m-copy">Copy link</button>
+      <a href="https://github.com/be-thomas/never-go-down" target="_blank" rel="noopener">★ Star on GitHub</a>
+      <button class="primary" id="m-again" style="grid-column:1/-1">Play again</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const URL_ = 'https://be-thomas.github.io/never-go-down/';
+const params = new URLSearchParams(location.search);
+// Simulated time (ms), slowed down from the real system so every step is visible.
+const C = { PRODUCE: 450, CKPT: 350, HB: 300, DEAD: 2600, LEASE: 1500, RESTORE: 700, SYNC: 2000, ARRIVE: 700,
+  ROUTER_BOOT: 1000, SAVE: 2500, RESTART: 900, HANDOFF: 1300, MOVE_FULL: 2000, ROUND: 90000 };
+const NODE_IDS = ['node-1', 'node-2', 'node-3', 'node-4'];
+const ACH = [
+  ['power', '🔨 Hammer smash'], ['graceful', '🛑 Graceful move'], ['zombie', '🧟 Zombie slain'], ['split', '✂️ Split-brain attempt'],
+  ['router', '💀 Router down'], ['crash', '💥 App crash'], ['double', '☠️ Double fault'], ['move', '🧳 3 failovers survived'],
+];
+
+let S;
+let dirty = true;
+function fresh(mode, N) {
+  return {
+    t: 0, mode, N, speed: S ? S.speed : Number(params.get('speed') || 1),
+    round: null, chaos: 0, ach: new Set(), fx: [],
+    router: { up: true, readyAt: 0, lastHb: -1e9 },
+    epoch: 1, fence: { node: 'node-1', epoch: 1 },
+    wk: { active: 'node-1', standbys: new Set() },
+    seen: Object.fromEntries(NODE_IDS.map((id) => [id, 0])),
+    nodes: NODE_IDS.map((id) => ({ id, power: true, frozen: false, cut: false, lastAck: 0, rep: null, drops: 0 })),
+    ledger: { last: 0, rows: [], dups: 0, gaps: 0, delivered: 0, conn: 1, resets: 0 },
+    inflight: [], failovers: 0, saved: 0, lastSave: 0, connSeq: 1, log: [], stateLost: 0, zombieArmed: null,
+  };
+}
+const node = (id) => S.nodes.find((n) => n.id === id);
+const running = (n) => n.power && !n.frozen;
+const routerReady = () => S.router.up && S.t >= S.router.readyAt;
+const reachesRouter = (n) => running(n) && !n.cut && routerReady();
+
+function log(msg, cls = '') {
+  S.log.unshift({ msg, cls });
+  S.log.length = Math.min(S.log.length, 7);
+  dirty = true;
+}
+function fx(k, from, to, dur, label = '') { S.fx.push({ k, from, to, s: S.t, e: S.t + dur, label }); }
+function activeRep(next, conn) {
+  return { role: 'ACTIVE', epoch: S.epoch, image: next, next, lastProduce: S.t, held: [], ckpt: null, crashed: false, conn };
+}
+function setActive(id) {
+  const old = S.wk.active;
+  S.wk.active = id;
+  if (old && id && old !== id) fx('vipfly', old, id, 700, 'VIP');
+}
+
+function reset(mode = S ? S.mode : 'ngd', N = S ? S.N : 2) {
+  S = fresh(mode, N);
+  node('node-1').rep = activeRep(0, 1);
+  log(mode === 'ngd'
+    ? 'Worker started on node-1. Each payment is held until a standby holds the checkpoint behind it.'
+    : 'Worker started on node-1. Classic setup: if it dies, it restarts from its last saved offset.');
+  buildUi();
+}
+
+// ---------- control plane ----------
+function promote(c, why) {
+  S.epoch++;
+  S.wk.standbys.delete(c.id);
+  S.fence = { node: c.id, epoch: S.epoch };
+  c.rep = { ...activeRep(c.rep.image, S.ledger.conn), role: 'PROMOTING', promoteAt: S.t + C.RESTORE };
+  setActive(c.id);
+  S.failovers++;
+  log(`${why} Epoch ${S.epoch} written, every gateway fenced to ${c.id}, floating IP moved. Restoring checkpoint #${c.rep.image} with its TCP socket…`, 'good');
+  if (S.failovers >= 3) award('move');
+}
+function classicRestart(target, why) {
+  S.connSeq++;
+  target.rep = activeRep(S.saved, S.connSeq);
+  target.rep.restartAt = S.t + C.RESTART;
+  if (S.wk.active !== target.id) setActive(target.id);
+  S.failovers++;
+  log(`${why} Restarting the worker on ${target.id} from its last saved offset #${S.saved}, with a new connection.`, 'warn');
+}
+function failover(why) {
+  const old = S.wk.active;
+  S.wk.active = null;
+  if (S.mode === 'classic') {
+    const target = S.nodes.find((n) => n.id !== old && reachesRouter(n) && !n.rep);
+    if (!target) { S.wk.active = old; return log('No healthy node to restart on.', 'warn'); }
+    S.wk.active = old;
+    return classicRestart(target, why);
+  }
+  const cands = [...S.wk.standbys].map(node).filter((n) => reachesRouter(n) && n.rep && n.rep.role === 'STANDBY');
+  cands.sort((a, b) => b.rep.image - a.rep.image);
+  if (cands.length) { S.wk.active = old; return promote(cands[0], why); }
+  S.epoch++;
+  const target = S.nodes.find((n) => n.id !== old && reachesRouter(n) && !n.rep);
+  S.fence = { node: target ? target.id : null, epoch: S.epoch };
+  if (!target) { S.lostWaiting = true; return log(`${why} No copy left and no free node: nothing runs, nothing is sent twice.`, 'warn'); }
+  S.stateLost++;
+  S.connSeq++;
+  target.rep = activeRep(0, S.connSeq);
+  target.rep.restartAt = S.t + C.RESTART;
+  S.wk.active = old;
+  setActive(target.id);
+  S.failovers++;
+  log(`${why} Every copy is gone: cold restart on ${target.id}, in-memory STATE LOST. Run 2+ copies to survive this.`, 'bad');
+}
+
+function routerStep() {
+  if (!routerReady() || S.t - S.router.lastHb < C.HB) return;
+  S.router.lastHb = S.t;
+  for (const n of S.nodes) {
+    if (!reachesRouter(n)) continue;
+    n.lastAck = S.t;
+    S.seen[n.id] = S.t;
+    if (!n.rep) continue;
+    if (S.wk.active === n.id || S.wk.standbys.has(n.id)) continue;
+    const wasActive = n.rep.role === 'ACTIVE';
+    n.rep = null;
+    n.drops = 0;
+    if (S.mode === 'ngd') log(`${n.id} hears from the router that it was replaced and kills its stale copy (self-fence).`, 'good');
+    else log(`${n.id} is back in touch and the orchestrator kills its old copy, but only now.`, 'warn');
+    if (wasActive && S.mode === 'ngd' && S.zombieArmed === n.id) award('zombie');
+  }
+  const a = S.wk.active && node(S.wk.active);
+  if (a && a.rep && a.rep.crashed && reachesRouter(a)) {
+    a.rep = null;
+    if (S.mode === 'classic') return classicRestart(a, 'The worker crashed.');
+    return failover('The worker crashed; its node self-fenced and reported it.');
+  }
+  for (const id of NODE_IDS) {
+    if (S.t - S.seen[id] <= C.DEAD) continue;
+    if (S.wk.active === id && !(node(id).rep && node(id).rep.role === 'HANDOFF')) failover(`${id} missed heartbeats for ${(C.DEAD / 1000).toFixed(1)} s.`);
+    if (S.wk.standbys.has(id)) { S.wk.standbys.delete(id); log(`The standby on ${id} is gone: evicted. A replacement will be synced.`, 'warn'); }
+  }
+  if (S.mode === 'ngd' && S.lostWaiting && S.nodes.some((n) => reachesRouter(n) && !n.rep)) { S.lostWaiting = false; failover('A node is available again.'); }
+  if (S.mode === 'ngd' && S.wk.active) {
+    const act = node(S.wk.active);
+    while (act.rep && act.rep.role === 'ACTIVE' && running(act) && S.wk.standbys.size < S.N - 1) {
+      const t = S.nodes.find((n) => reachesRouter(n) && !n.rep && n.id !== S.wk.active);
+      if (!t) break;
+      t.rep = { role: 'SYNCING', image: null, syncStart: S.t, syncDone: S.t + C.SYNC, epoch: S.epoch };
+      S.wk.standbys.add(t.id);
+      fx('sync', act.id, t.id, C.SYNC, 'image');
+      log(`Copying the full memory image to ${t.id} to make a new standby.`);
+    }
+  }
+}
+
+// ---------- data plane ----------
+function send(n, seq, conn) {
+  const p = { seq, at: S.t + C.ARRIVE, conn };
+  S.inflight.push(p);
+  fx('pay', n.id, 'ledger', C.ARRIVE, '$');
+}
+function nodeStep(n) {
+  const r = n.rep;
+  if (!r || !running(n)) return;
+  if (r.role === 'SYNCING' && S.t >= r.syncDone) {
+    const a = S.wk.active && node(S.wk.active);
+    if (a && running(a) && a.rep && a.rep.role === 'ACTIVE') {
+      n.rep = { role: 'STANDBY', image: a.rep.image, epoch: S.epoch };
+      log(`${n.id} is now a frozen standby (checkpoint #${a.rep.image}), using no CPU.`);
+    }
+    return;
+  }
+  if (r.role === 'PROMOTING' && S.t >= r.promoteAt) {
+    r.role = 'ACTIVE';
+    r.lastProduce = S.t;
+    // The restored TCP send queue still holds everything the ledger never acknowledged.
+    for (let s = S.ledger.last + 1; s <= r.image; s++) r.held.push(s);
+    log(`${n.id} is ACTIVE from #${r.next}, same TCP connection. The ledger never noticed.`, 'good');
+    return;
+  }
+  if (r.role === 'HANDOFF' && S.t >= r.handoff.done) return finishHandoff(n);
+  if (r.role !== 'ACTIVE' || r.crashed) return;
+  if (r.restartAt && S.t < r.restartAt) return;
+  if (S.t - r.lastProduce >= C.PRODUCE) {
+    r.lastProduce = S.t;
+    r.next++;
+    if (S.mode === 'classic') {
+      send(n, r.next, r.conn);
+      if (S.t - S.lastSave >= C.SAVE && S.wk.active === n.id) { S.saved = r.next; S.lastSave = S.t; }
+      return;
+    }
+    r.held.push(r.next);
+  }
+  if (S.mode === 'classic') return;
+  if (!r.ckpt && r.image < r.next) {
+    const targets = [...S.wk.standbys].filter((id) => node(id).rep && node(id).rep.role === 'STANDBY');
+    r.waiting = S.N > 1 && targets.length === 0;
+    if (!r.waiting) {
+      r.ckpt = { seq: r.next, done: S.t + C.CKPT, targets };
+      for (const id of targets) fx('delta', n.id, id, C.CKPT);
+    }
+  }
+  if (r.ckpt && S.t >= r.ckpt.done) {
+    const ok = r.ckpt.targets.every((id) => { const m = node(id); return running(m) && m.rep && m.rep.role === 'STANDBY'; });
+    if (ok) { for (const id of r.ckpt.targets) node(id).rep.image = r.ckpt.seq; r.image = r.ckpt.seq; }
+    r.ckpt = null;
+  }
+  const leaseOk = S.t - n.lastAck < C.LEASE;
+  const fenceOk = S.fence.node === n.id && S.fence.epoch === r.epoch;
+  while (r.held.length && r.held[0] <= r.image) {
+    if (!fenceOk) { r.held.shift(); n.drops++; fx('drop', n.id, n.id, 500, '×'); continue; }
+    if (!leaseOk) break;
+    send(n, r.held.shift(), r.conn);
+  }
+  if (!fenceOk && n.drops && !r.toldDrop) { r.toldDrop = true; log(`Zombie ${n.id} woke up and tried to send. Its own gateway dropped every packet (stale epoch ${r.epoch}).`, 'good'); }
+  r.lease = leaseOk;
+}
+function finishHandoff(n) {
+  const r = n.rep, dest = node(r.handoff.to);
+  n.rep = null;
+  n.power = false;
+  n.graceful = true;
+  if (!dest || !running(dest)) { log(`Handoff target vanished; ${n.id} shut down anyway.`, 'warn'); return failover('Handoff interrupted.'); }
+  dest.rep = { role: 'STANDBY', image: r.next };
+  promote(dest, `🛑 ${n.id} handed off cleanly (final checkpoint #${r.next}).`);
+  dest.rep.promoteAt = S.t + 200;
+  log(`${n.id} shut down gracefully. Nothing was lost, nothing will be sent twice.`, 'good');
+}
+
+function ledgerStep() {
+  const L = S.ledger;
+  S.inflight = S.inflight.filter((p) => {
+    if (p.at > S.t) return true;
+    const row = (cls, text) => { L.rows.unshift({ cls, text }); L.rows.length = Math.min(L.rows.length, 12); };
+    if (p.conn !== L.conn) {
+      if (p.conn < L.conn) return false; // a dead old connection: the bank already closed it
+      L.conn = p.conn; L.resets++; row('reset', '— connection reset · client reconnected —');
+    } else if (p.seq <= L.last) return false; // TCP retransmit of bytes already received: discarded
+    if (p.seq <= L.last) { L.dups++; row('dup', `#${String(p.seq).padStart(4, '0')} DUPLICATE payment`); }
+    else {
+      if (p.seq > L.last + 1) { L.gaps += p.seq - L.last - 1; row('gap', `#${L.last + 1}…#${p.seq - 1} LOST`); }
+      L.last = p.seq; L.delivered++;
+      row('', `#${String(p.seq).padStart(4, '0')} ✓ $${(17 + (p.seq * 37) % 480).toFixed(2)}`);
+    }
+    dirty = true;
+    return false;
+  });
+}
+
+function step(dt) {
+  S.t += dt;
+  routerStep();
+  for (const n of S.nodes) nodeStep(n);
+  ledgerStep();
+  S.fx = S.fx.filter((f) => f.e > S.t);
+  if (S.round && S.t >= S.round.end) endRound();
+}
+
+// ---------- player actions ----------
+function chaos() {
+  S.chaos++;
+  if (S.nodes.filter((n) => !running(n) || n.cut).length >= 2 && S.nodes.some((n) => (!running(n) || n.cut) && n.rep)) award('double');
+}
+function award(k) { if (!S.ach.has(k)) { S.ach.add(k); dirty = true; } }
+const act = {
+  smash(n) {
+    if (!n.power) {
+      n.power = true; n.rep = null; n.drops = 0; n.graceful = false; S.seen[n.id] = S.t;
+      return log(`${n.id} powered back on, empty.`);
+    }
+    const r = n.rep;
+    n.power = false; n.frozen = false; n.graceful = false;
+    if (r && !['ACTIVE', 'PROMOTING', 'HANDOFF'].includes(r.role)) n.rep = null;
+    if (n.rep) { n.rep.held = []; n.rep.ckpt = null; }
+    n.smashAt = performance.now();
+    chaos(); award('power');
+    log(`🔨 You smashed ${n.id}.${r && r.role === 'ACTIVE' ? ' Everything it had not sent dies with it.' : ''}`, 'warn');
+  },
+  graceful(n) {
+    if (!n.power) return;
+    const r = n.rep;
+    award('graceful');
+    if (S.mode === 'classic') {
+      n.power = false; n.graceful = true; n.rep = null;
+      if (r && r.role === 'ACTIVE') {
+        S.saved = r.next; S.lastSave = S.t;
+        const t = S.nodes.find((m) => m.id !== n.id && running(m) && !m.rep);
+        if (t) classicRestart(t, `🛑 ${n.id} got SIGTERM: the worker saved offset #${r.next} and exited.`);
+      } else log(`🛑 ${n.id} shut down.`);
+      return;
+    }
+    if (r && r.role === 'ACTIVE' && !r.crashed) {
+      if (!routerReady()) return log('Graceful handoff needs the router. Restart it first.', 'warn');
+      const sb = [...S.wk.standbys].map(node).filter((m) => running(m) && m.rep && m.rep.role === 'STANDBY').sort((a, b) => b.rep.image - a.rep.image)[0];
+      const dest = sb || S.nodes.find((m) => m.id !== n.id && reachesRouter(m) && !m.rep);
+      if (!dest) return log(`Nowhere to move the worker: ${n.id} stays up instead of losing state.`, 'warn');
+      const dur = sb ? C.HANDOFF : C.MOVE_FULL;
+      r.role = 'HANDOFF'; r.handoff = { to: dest.id, done: S.t + dur }; r.held = []; r.ckpt = null;
+      if (!sb) dest.rep = { role: 'RECEIVING', image: null, syncStart: S.t, syncDone: S.t + dur };
+      fx('migrate', n.id, dest.id, dur, `⚙ worker #${r.next}`);
+      log(`🛑 Graceful shutdown of ${n.id}: freeze, final checkpoint, ship it to ${dest.id}${sb ? ' (only the last changes)' : ' (full image: no standby with 1 copy)'}…`);
+      return;
+    }
+    if (r && (r.role === 'STANDBY' || r.role === 'SYNCING')) { S.wk.standbys.delete(n.id); log(`🛑 ${n.id} shut down; its standby is released cleanly and another one will sync.`); }
+    else log(`🛑 ${n.id} shut down.`);
+    if (!(r && ['ACTIVE', 'PROMOTING', 'HANDOFF'].includes(r.role))) n.rep = null;
+    n.power = false; n.graceful = true;
+  },
+  freeze(n) {
+    if (!n.power) return;
+    n.frozen = !n.frozen;
+    if (n.frozen) {
+      chaos();
+      if (n.rep && n.rep.role === 'ACTIVE') S.zombieArmed = n.id;
+      log(`❄️ ${n.id} froze (a kernel hang). It still believes it is ${n.rep ? n.rep.role : 'idle'}.`, 'warn');
+    } else log(`🔥 ${n.id} thawed.`);
+  },
+  cut(n) {
+    if (!n.power) return;
+    n.cut = !n.cut;
+    if (n.cut) {
+      chaos();
+      if (n.rep && n.rep.role === 'ACTIVE') award('split');
+      log(`✂️ ${n.id} lost the router but still reaches the bank.${S.mode === 'ngd' ? ' Its lease runs out, so it stops sending on its own.' : ''}`, 'warn');
+    } else log(`🔗 ${n.id} is back in touch with the router.`);
+  },
+  crash(n) {
+    if (!n.rep || n.rep.role !== 'ACTIVE' || n.rep.crashed) return;
+    n.rep.crashed = true; n.rep.held = []; n.rep.ckpt = null;
+    chaos(); award('crash');
+    log(`💥 The worker on ${n.id} crashed (the server itself is fine).`, 'warn');
+  },
+  router() {
+    if (S.router.up) {
+      S.router.up = false; chaos(); award('router');
+      log(`💀 Router killed. Workers keep running${S.mode === 'ngd' ? '; once their lease runs out, output is held (not dropped) until it is back' : ''}.`, 'warn');
+    } else {
+      S.router.up = true; S.router.readyAt = S.t + C.ROUTER_BOOT; S.router.lastHb = -1e9;
+      for (const id of NODE_IDS) S.seen[id] = Math.max(S.seen[id], S.t + C.ROUTER_BOOT - C.DEAD / 2);
+      log('♻️ Router restarting: it collects every node\'s epoch, then resumes heartbeats.');
+    }
+  },
+};
+
+// ---------- rounds ----------
+function startRound() {
+  reset();
+  S.round = { end: C.ROUND };
+  log('Challenge started: one duplicate or one lost payment and you win.', 'warn');
+}
+function endRound() {
+  S.round = null;
+  const L = S.ledger, broke = L.dups + L.gaps, ngd = S.mode === 'ngd';
+  let title, body;
+  if (broke) {
+    title = ngd ? (S.stateLost ? 'You broke it (every copy died)' : 'You broke it!') : 'Classic restart broke';
+    body = ngd && S.stateLost
+      ? `You destroyed every copy of the worker, so its memory was gone: ${L.dups} duplicates, ${L.gaps} lost. More copies survive this.`
+      : `${S.chaos} failures: ${L.dups} duplicate and ${L.gaps} lost payments, ${L.resets} connection resets. ${ngd ? 'Please open an issue with what you did!' : 'Now switch to "With ngd" and do the same.'}`;
+  } else {
+    title = S.chaos ? 'The ledger survived 🛡️' : 'Nothing broke, because you did not try';
+    body = `${S.chaos} failures, ${S.failovers} moves, ${L.delivered} payments: 0 duplicates, 0 lost, ${L.resets} connection resets.`;
+  }
+  const share = broke && !ngd
+    ? `Classic restarts duplicated or lost ${broke} payments after ${S.chaos} failures in "Break the Server". With ngd: 0. Try it:`
+    : `I smashed, froze and partitioned servers ${S.chaos} times in 90 s: ${L.dups} duplicate and ${L.gaps} lost payments. Can you break it?`;
+  $('#m-title').textContent = title;
+  $('#m-body').textContent = body;
+  $('#m-share').href = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(share) + '&url=' + encodeURIComponent(URL_);
+  $('#m-li').href = 'https://www.linkedin.com/sharing/share-offsite/?url=' + encodeURIComponent(URL_);
+  $('#modal').classList.add('show');
+}
+
+// ---------- UI ----------
+const $ = (s) => document.querySelector(s);
+const els = {};
+function buildUi() {
+  const box = $('#nodes');
+  box.innerHTML = '';
+  for (const n of S.nodes) {
+    const d = document.createElement('div');
+    d.className = 'node';
+    d.innerHTML = `<div class="nh"><span class="led"></span>${n.id}<span class="vip">VIP</span><span class="badge"></span></div>
+      <div class="proc"><span></span><i class="prog"></i></div>
+      <div class="info"></div><div class="queue" aria-hidden="true"></div>
+      <div class="acts"><button data-a="smash" class="smash-btn"></button><button data-a="graceful">🛑 Graceful</button>
+      <button data-a="freeze"></button><button data-a="cut"></button><button data-a="crash" style="grid-column:1/-1">💥 Crash the app</button></div>`;
+    d.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { act[b.dataset.a](n); dirty = true; render(); }));
+    box.appendChild(d);
+    els[n.id] = {
+      d, led: d.querySelector('.led'), vip: d.querySelector('.vip'), badge: d.querySelector('.badge'), proc: d.querySelector('.proc'),
+      procText: d.querySelector('.proc span'), prog: d.querySelector('.prog'), info: d.querySelector('.info'), q: d.querySelector('.queue'),
+      b: Object.fromEntries([...d.querySelectorAll('button')].map((b) => [b.dataset.a, b])),
+    };
+  }
+  document.querySelectorAll('[data-n]').forEach((b) => { b.classList.toggle('on', Number(b.dataset.n) === S.N); b.disabled = S.mode === 'classic'; });
+  $('#mode-ngd').classList.toggle('on', S.mode === 'ngd');
+  $('#mode-classic').classList.toggle('on', S.mode === 'classic');
+  $('#ach').innerHTML = ACH.map(([k, l]) => `<span data-k="${k}">${l}</span>`).join('');
+  $('#fx').innerHTML = '';
+  fxEls.clear();
+  dirty = true;
+}
+const pct = (a, b, t) => Math.max(0, Math.min(100, ((t - a) / (b - a)) * 100));
+function render() {
+  const ngd = S.mode === 'ngd';
+  for (const n of S.nodes) {
+    const e = els[n.id], r = n.rep;
+    const zombie = r && ['ACTIVE', 'PROMOTING'].includes(r.role) && S.wk.active !== n.id;
+    const isActive = S.wk.active === n.id && r && !zombie;
+    let role = r ? r.role : 'EMPTY';
+    if (zombie) role = 'ZOMBIE';
+    const smashing = n.smashAt && performance.now() - n.smashAt < 520;
+    e.d.className = 'node' + (isActive && running(n) ? ' active' : '') + (zombie ? ' zombie' : '') + (!n.power ? ' off' : '')
+      + (r && r.role === 'PROMOTING' ? ' restoring' : '') + (smashing ? ' smash' : '') + (!n.power && !n.graceful && n.smashAt ? ' cracked' : '');
+    e.led.className = 'led' + (!n.power ? ' off' : n.frozen ? ' frozen' : n.cut ? ' cut' : '');
+    e.vip.classList.toggle('on', isActive && !S.fx.some((f) => f.k === 'vipfly'));
+    e.badge.className = 'badge ' + role;
+    e.badge.textContent = !n.power ? (n.graceful ? 'SHUT DOWN' : 'SMASHED') : role;
+    let pt = '', pc = 'none', prog = 0, info = '';
+    if (!r) pt = n.power ? 'no process' : '—';
+    else if (r.role === 'SYNCING' || r.role === 'RECEIVING') { pt = r.role === 'SYNCING' ? '⇣ receiving image' : '⇣ receiving worker'; pc = 'busy'; prog = pct(r.syncStart, r.syncDone, S.t); }
+    else if (r.role === 'STANDBY') { pt = `❄ frozen copy · #${r.image}`; pc = 'img'; }
+    else if (r.role === 'PROMOTING') { pt = `♻ restoring #${r.image}`; pc = 'busy'; prog = pct(r.promoteAt - C.RESTORE, r.promoteAt, S.t); }
+    else if (r.role === 'HANDOFF') { pt = '⇢ handing off…'; pc = 'busy'; prog = pct(r.handoff.done - (r.handoff.dur || C.HANDOFF), r.handoff.done, S.t); }
+    else if (zombie) { pt = `🧟 stale worker #${r.next}`; pc = 'dead'; }
+    else if (r.crashed) { pt = '💥 worker crashed'; pc = 'dead'; }
+    else if (r.restartAt && S.t < r.restartAt) { pt = `⟳ starting from #${r.next}`; pc = 'busy'; prog = pct(r.restartAt - C.RESTART, r.restartAt, S.t); }
+    else { pt = `⚙ worker · payment #${r.next}`; pc = 'run'; }
+    if (n.power && n.frozen && r) pc = r.role === 'STANDBY' ? 'img' : 'busy';
+    e.proc.className = 'proc ' + pc;
+    e.procText.textContent = pt;
+    e.prog.style.width = prog + '%';
+    if (!n.power) info = n.graceful ? 'shut down cleanly' : 'destroyed by a hammer';
+    else if (n.frozen) info = 'frozen: not responding at all';
+    else if (!r) info = 'idle, ready to host a standby';
+    else if (r.role === 'STANDBY') info = 'gets checkpoint deltas, uses no CPU';
+    else if (r.role === 'SYNCING' || r.role === 'RECEIVING' || r.role === 'PROMOTING' || r.role === 'HANDOFF') info = '';
+    else if (ngd && r.role === 'ACTIVE') info = zombie ? `gateway dropped ${n.drops} packets` : r.crashed ? 'waiting for the router' : r.waiting ? 'no standby yet: holding output safely' : r.lease === false ? 'lease expired: holding output' : `held until checkpointed: ${r.held.length}`;
+    else if (r.role === 'ACTIVE') info = n.cut ? 'the orchestrator lost it, it keeps sending' : 'sends straight away';
+    if (n.cut && n.power && !n.frozen) info = '✂ cut off · ' + info;
+    e.info.textContent = info;
+    const held = r && r.held ? Math.min(r.held.length, 16) : 0;
+    e.q.innerHTML = '<i></i>'.repeat(held) + (zombie ? '<i class="drop"></i>'.repeat(Math.min(n.drops, 16 - held)) : '');
+    e.b.smash.textContent = n.power ? '🔨 Smash' : '🔌 Power on';
+    e.b.smash.className = n.power ? 'smash-btn' : '';
+    e.b.graceful.disabled = !n.power || n.frozen || (r && r.role === 'HANDOFF');
+    e.b.freeze.textContent = n.frozen ? '🔥 Thaw' : '❄️ Freeze';
+    e.b.freeze.disabled = !n.power;
+    e.b.cut.textContent = n.cut ? '🔗 Reconnect' : '✂️ Cut off';
+    e.b.cut.disabled = !n.power;
+    e.b.crash.disabled = !(r && r.role === 'ACTIVE' && !r.crashed && running(n) && !zombie);
+  }
+  const ru = S.router.up, booting = ru && S.t < S.router.readyAt;
+  $('#router-led').className = 'led' + (!ru ? ' off' : booting ? ' cut' : '');
+  $('#router-info').textContent = !ru ? 'down: no failovers possible' : booting ? 'restarting…' : ngd ? `epoch ${S.epoch} · only ${S.fence.node || 'nobody'} may send` : 'orchestrator';
+  $('#router-btn').textContent = ru ? '💀 Kill router' : '♻️ Restart router';
+  const L = S.ledger;
+  const stat = (id, v, bad) => { const el = $(id); el.querySelector('b').textContent = v; if (bad !== undefined) el.classList.toggle('bad', bad); };
+  stat('#s-delivered', L.delivered); stat('#s-dups', L.dups, L.dups > 0); stat('#s-gaps', L.gaps, L.gaps > 0);
+  stat('#s-resets', L.resets, L.resets > 0); stat('#s-failovers', S.failovers); stat('#s-chaos', S.chaos);
+  const v = $('#verdict');
+  const holding = ngd && S.nodes.some((n) => n.rep && n.rep.held && n.rep.held.length > 3 && S.wk.active === n.id);
+  if (L.dups || L.gaps) { v.className = 'verdict bad'; v.textContent = `Ledger corrupted: ${L.dups} duplicate, ${L.gaps} lost payments.`; }
+  else if (holding) { v.className = 'verdict warn'; v.textContent = 'Payments are held safely (delayed, never lost). They go out when it is safe.'; }
+  else { v.className = 'verdict'; v.textContent = 'Ledger is perfect: every payment exactly once, in order.'; }
+  if (dirty) {
+    $('#ledger').innerHTML = L.rows.map((r) => `<div class="row ${r.cls}">${r.text}</div>`).join('');
+    $('#log').innerHTML = S.log.map((l) => `<li class="${l.cls}">${l.msg}</li>`).join('');
+    document.querySelectorAll('#ach span').forEach((s) => s.classList.toggle('got', S.ach.has(s.dataset.k)));
+    dirty = false;
+  }
+  $('#timer').textContent = S.round ? Math.max(0, Math.ceil((S.round.end - S.t) / 1000)) + 's' : '90s';
+  $('#start').textContent = S.round ? 'Restart challenge' : 'Start 90 s challenge';
+  renderFx();
+}
+// Flying things: payments, checkpoint deltas, images, the worker itself and the floating IP.
+const fxEls = new Map();
+function anchor(id, k) {
+  if (id === 'ledger') { const r = $('#ledger').getBoundingClientRect(); return { x: r.left + 24, y: r.top + 12 }; }
+  const e = els[id]; if (!e) return null;
+  const r = (k === 'vipfly' ? e.vip : e.proc).getBoundingClientRect();
+  return { x: r.left + Math.min(r.width / 2, 90), y: r.top + r.height / 2 };
+}
+function renderFx() {
+  const live = new Set(S.fx);
+  for (const [f, el] of fxEls) if (!live.has(f)) { el.remove(); fxEls.delete(f); }
+  for (const f of S.fx) {
+    const a = anchor(f.from, f.k), b = anchor(f.to, f.k);
+    if (!a || !b) continue;
+    let el = fxEls.get(f);
+    if (!el) { el = document.createElement('div'); el.className = 'fx ' + f.k; el.textContent = f.label; $('#fx').appendChild(el); fxEls.set(f, el); }
+    const p = Math.max(0, Math.min(1, (S.t - f.s) / (f.e - f.s)));
+    const ease = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    let x = a.x + (b.x - a.x) * ease, y = a.y + (b.y - a.y) * ease - Math.sin(Math.PI * ease) * (f.k === 'pay' ? 40 : 24);
+    if (f.k === 'drop') { x = a.x + 30 * p; y = a.y + 28 - 10 * p; el.style.opacity = String(1 - p); }
+    el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+  }
+}
+
+$('#router-btn').addEventListener('click', () => { act.router(); render(); });
+$('#mode-ngd').addEventListener('click', () => reset('ngd'));
+$('#mode-classic').addEventListener('click', () => reset('classic'));
+document.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => reset(S.mode, Number(b.dataset.n))));
+document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => { S.speed = Number(b.dataset.speed); document.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b)); }));
+$('#start').addEventListener('click', startRound);
+$('#m-again').addEventListener('click', () => { $('#modal').classList.remove('show'); startRound(); });
+$('#m-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(URL_); $('#m-copy').textContent = 'Copied!'; } catch { $('#m-copy').textContent = URL_; } });
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') e.currentTarget.classList.remove('show'); });
+
+reset('ngd', 2);
+let last = performance.now(), acc = 0;
+function frame(now) {
+  acc += Math.min(250, now - last) * S.speed;
+  last = now;
+  while (acc >= 20) { step(20); acc -= 20; }
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+// Test hook: drive the simulation faster than real time.
+window.ngdGame = { get state() { return S; }, act, node, reset, startRound, endRound, advance(ms) { for (let i = 0; i < ms; i += 20) step(20); render(); } };
+})();
+</script>
+</body>
+</html>

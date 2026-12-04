@@ -10,6 +10,8 @@
 [![Chaos tested](https://img.shields.io/badge/chaos%20matrix-15%2F15%20on%20real%20VMs-success)](docs/CHAOS-MATRIX.md)
 [![CRIU](https://img.shields.io/badge/checkpoint-CRIU%204.x-informational)](https://criu.org)
 
+🔨 **[Play "Break the Server"](https://be-thomas.github.io/never-go-down/)**: smash servers with a hammer and try to make a bank ledger lose or duplicate a payment.
+
 [The story](#the-story-in-one-minute) · [Before and after](#before-and-after) · [Try it](#try-it) · [For engineers](#for-engineers) · [Install](#install-on-ubuntu-2204-or-2404) · [Limits](#known-limits) · [FAQ](#faq)
 
 </div>

@@ -26,29 +26,31 @@ Smash or restart computers. A normal one forgets everything; with `ngd` a PASSIV
 
 ## The story in one minute
 
-Ana and Ben are building a LEGO tower. People are watching.
+Ana, Ben and Cleo are building one LEGO tower. People are watching.
 
-- 🧒 **Ana builds.** Every brick she adds, the people can see.
-- 📸 **Every few bricks, Ana takes a photo** of her tower and gives it to Ben.
-  Ben is in another room. He does not build. He just keeps the newest photo.
-- ✋ **Ana has one rule:** she only shows a new brick to the people *after* Ben
-  says "I have the photo with that brick in it."
+- ⚡ **Ana is ACTIVE: she builds.** Every brick she adds, the people can see.
+- 🧊 **Ben and Cleo are PASSIVE: they don't build.** They sit in other rooms.
+  Ana keeps sending them photos of the tower, and they keep the newest one.
+- ✋ **Ana has one rule:** she only shows a new brick to the people *after* Ben and Cleo
+  both say "I have the photo with that brick in it."
 
-One day, Ana has to leave. Right now. In the middle of building.
+Then a shelf falls on Ana's table. 💥 Her tower is gone, right in the middle of building.
 
 - 🧑‍🏫 **The teacher notices** after a few seconds.
-- 🚪 **The teacher closes Ana's door**, so even if Ana runs back in, she can't
-  show anyone a brick anymore.
-- 🧒 **Ben builds the tower from the newest photo** and keeps going, right where Ana was.
+- 🚪 **The teacher locks Ana's door**, so even if Ana gets up again, she can't show
+  anyone a brick anymore.
+- ⚡ **Ben becomes ACTIVE.** He builds the tower again from the newest photo and keeps
+  going, right where Ana stopped. Cleo stays PASSIVE and keeps getting photos.
+- 🆕 **The teacher brings in Dev** as a new PASSIVE helper, so two photos are always safe.
 
 The people wait a few seconds. Then the tower keeps growing.
 **They never see a brick twice. They never see a brick go missing.**
-Ana's rule makes sure of that: every brick they ever saw is already in Ben's photo.
+Ana's rule makes sure of that: every brick they ever saw is already in the photos.
 
 ```mermaid
 flowchart LR
-    A["1️⃣ 🧒 Ana adds<br/>a brick"] --> B["2️⃣ 📸 Ana sends<br/>a photo to Ben"]
-    B --> C["3️⃣ 👍 Ben says<br/>“I have it!”"]
+    A["1️⃣ ⚡ Ana adds<br/>a brick"] --> B["2️⃣ 📸 Ana sends a photo<br/>to Ben and Cleo"]
+    B --> C["3️⃣ 👍 Ben and Cleo:<br/>“We have it!”"]
     C --> D["4️⃣ 👀 Now the people<br/>may see the brick"]
 ```
 
@@ -56,21 +58,22 @@ flowchart LR
 
 | In the story | In real life |
 |---|---|
-| 🧒 Ana | the computer (a **server**) that runs your program right now |
-| 🧒 Ben | a frozen copy of your program on another server; it just waits and does no work |
+| ⚡ Ana, the ACTIVE one | the copy of your program that runs right now, on one computer (a **server**) |
+| 🧊 Ben and Cleo, the PASSIVE ones | frozen copies of your program on other servers; they wait and do no work |
 | 📸 a photo | a snapshot of everything your program remembers, taken again and again, very often |
 | 🧱 showing a brick | your program sending a message out, like "pay Bob 10 €" to a bank |
 | 👀 the people | everyone outside: the bank, the database, your users |
 | 🧑‍🏫 the teacher | the **router**, a small program that watches all the servers |
-| 🚪 closing Ana's door | blocking the broken server's way out, so it can never send anything again |
+| 🚪 locking Ana's door | blocking the broken server's way out, so it can never send anything again |
+| 🆕 Dev joins | `ngd` starts a new PASSIVE copy on another server, so you keep the number of copies you asked for |
 
 Say your program sends payments to a bank, all over one long phone call.
 The server it runs on suddenly loses power. With `ngd`:
 
 ```mermaid
 flowchart LR
-    X["🔨 Server A<br/>breaks!"] --> T["🧑‍🏫 Router notices<br/>and locks<br/>Server A's door"]
-    T --> B["🖥️ Server B wakes up<br/>from the newest photo"]
+    X["🔨 Server A<br/>(ACTIVE) breaks!"] --> T["🧑‍🏫 Router notices<br/>and locks<br/>Server A's door"]
+    T --> B["⚡ The PASSIVE copy<br/>on Server B becomes<br/>ACTIVE, from the<br/>newest photo"]
     B --> K["🏦 The bank sees<br/>a short pause,<br/>then everything<br/>goes on"]
 ```
 
@@ -132,7 +135,7 @@ npm run demo
 ```
 
 Then smash a server with a hammer (press `h`) and watch the program jump to another one.
-A version you can play in your web browser is coming soon.
+Or skip the install and [play it in your browser](https://be-thomas.github.io/never-go-down/).
 
 ---
 
@@ -148,7 +151,7 @@ Your worker holds a Postgres connection, a WebSocket, a half-finished job and 2 
 state. The host dies. Normally that means a restart, a reconnect, a replay and, somewhere, a
 duplicated charge or a lost message.
 
-With `ngd`, one copy of the process is ACTIVE and frozen standbys wait on other hosts. When the
+With `ngd`, one copy of the process is ACTIVE and frozen PASSIVE standbys wait on other hosts. When the
 active host dies, a standby resumes from the newest checkpoint. Because no output ever leaves
 before the standbys hold the checkpoint that produced it, that checkpoint already covers
 everything any client has seen. The resumed process has **the same TCP sockets**, the same PID
@@ -179,7 +182,7 @@ bulk-throughput paths (see [the cost](#known-limits)).
 
 ## How it works
 
-1. **One ACTIVE, N−1 frozen standbys.** The process runs, unmodified, in its own network namespace
+1. **One ACTIVE, N−1 frozen PASSIVE standbys.** The process runs, unmodified, in its own network namespace
    with a stable virtual IP. Standbys on other hosts hold a CRIU image of it and use no CPU.
 2. **Every outbound packet is held** (NFQUEUE, fail-closed) until every standby has acknowledged
    the checkpoint that produced it. Checkpoints are incremental: only changed 4 KB memory pages are
